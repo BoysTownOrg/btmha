@@ -12,6 +12,7 @@ sources = [
     'var_list.c',
     'process.c',
     'stream.c',
+    'export_firmware.c',
     'gr_headless.c',
 ]
 

@@ -24,6 +24,18 @@ static PLUG plugin[MAX_PRO];
 static VAR *ivl = NULL;
 static VAR *pvl = NULL;
 
+char*
+process_plugin_name(int pn)
+{
+    return plugin[pn].name;
+}
+
+VAR *
+process_get_pvl(void)
+{
+    return pvl;
+}
+
 /***********************************************************/
 
 int
@@ -769,6 +781,8 @@ process_prepare(STA *st, VAR *lvl, MHA *mha, char *p, int *rc, char *msg)
     }
     depth++;
     // prepare processor state
+    // DEBUG: print processor being prepared
+    printf("DEBUG: process_prepare called for '%s'\n", p);
     if (is_processor(p, "plugin", &n)) {       // prepare plugin
         plugin_config(lvl, p, "plugin", n);    // configure plugin
         prepare_plugin(st, mha, msg, p, rc, n);

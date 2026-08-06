@@ -11,7 +11,7 @@ LIBDIR=/usr/local/arm/lib
 INCDIR=/usr/local/arm/include
 BINDIR=/usr/local/arm/bin
 
-OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o 
+OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o 
 PFILES=afc.o agc.o cfirfb.o ciirfb.o firfb.o gha.o icmp.o iirfb.o plugin.o plugin_ver.o 
 PGMS=btmha
 

@@ -12,7 +12,7 @@ LIBDIR=/usr/local/lib
 INCDIR=/usr/local/include
 BINDIR=/usr/local/bin
 
-OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o gr_mac.o 
+OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_mac.o 
 PFILES=afc.o agc.o cfirfb.o ciirfb.o firfb.o gha.o icmp.o iirfb.o plugin.o plugin_ver.o 
 PGMS=btmha
 

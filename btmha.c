@@ -600,6 +600,12 @@ parse_line(char *line, char quiet)
         do_cd(line);
     } else if (cmd_prefx(line, "device")) {     // device command
         do_device();
+    } else if (cmd_match(line, "export_fw")) {  // export firmware command
+        char *fn = skipwhite(line);
+        if (*fn == '\0') {
+            fn = "btmha_firmware";
+        }
+        do_export_firmware(lvl, fn);
     } else if (cmd_match(line, "export")) {     // export command
         do_export(line);
     } else if (cmd_match(line, "help")) {       // help command
