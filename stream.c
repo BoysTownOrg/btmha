@@ -10,6 +10,10 @@
 #include "btmha.h"
 #include "stream.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #ifdef WIN32
 #include <io.h>
 #include <Windows.h>
@@ -21,12 +25,20 @@ static int nsv = 0;                 // number of stream variables
 static void (*process_chunk)(void **, float *, float *, int);
 static VAR *svl = NULL;
 
+extern int prepared;
+extern STA state[];
+extern void do_prepare(char quiet);
+
+#include <SDL2/SDL_thread.h>
+
 /***********************************************************/
 
 static void
 msleep(uint32_t msec)
 {
-#ifdef WIN32
+#ifdef __EMSCRIPTEN__
+    // Do not sleep in Wasm, it triggers Asyncify unwinding which corrupts the execution context
+#elif defined(WIN32)
 	Sleep(msec);
 #else
     struct timespec delay = {0};
@@ -60,6 +72,11 @@ get_aud(I_O *io)
     return (io->oseg < io->nseg);
 }
 
+static int tuning_mode = 0; // 0=normal, 1=crossfading
+static int crossfade_chunk = 0;
+#define MAX_CROSSFADE 10
+static float *temp_buf = NULL;
+
 static void
 put_aud(I_O *io, STA *st)
 {
@@ -92,7 +109,80 @@ put_aud(I_O *io, STA *st)
             fzero(io->owav, 2 * cs);
         }
         io->pseg++;
-        process_chunk(st->cp, io->owav + ow, io->owav + ow, cs);
+        
+        if (prepared == 0 && tuning_mode == 0) {
+            do_prepare(1);
+            if (state[1].proc != NULL) {
+                tuning_mode = 1;
+                crossfade_chunk = 0;
+                if (!temp_buf) temp_buf = calloc(cs * 2, sizeof(float));
+            } else {
+                prepared = 1;
+            }
+        }
+        
+        if (tuning_mode == 0) {
+            process_chunk(state[0].cp, io->owav + ow, io->owav + ow, cs);
+        } else {
+            void (*process_chunk_2)(void **, float *, float *, int) = (void *)state[1].proc;
+            fcopy(temp_buf, io->owav + ow, cs);
+            
+            process_chunk(state[0].cp, io->owav + ow, io->owav + ow, cs);
+            process_chunk_2(state[1].cp, temp_buf, temp_buf, cs);
+            
+            float alpha = (float)(crossfade_chunk + 1) / MAX_CROSSFADE;
+            for(int k=0; k<cs; k++) {
+                io->owav[ow + k] = (1.0f - alpha) * io->owav[ow + k] + alpha * temp_buf[k];
+            }
+            
+            crossfade_chunk++;
+            if (crossfade_chunk >= MAX_CROSSFADE) {
+                state[0] = state[1];
+                process_chunk = process_chunk_2;
+                tuning_mode = 0;
+                prepared = 1;
+            }
+        }
+        
+        // Real-Time Graphics Visualization
+        extern void gr_cinit(void);
+        extern void gr_clrb(int, int, int, int);
+        extern void gr_line(int, int, int, int, int);
+        extern void gr_update(int);
+        extern int xpix, ypix;
+        
+        static int plot_x = 0;
+        static int prev_y = -1;
+        if (plot_x == 0) {
+            gr_cinit();
+            gr_clrb(0, 0, xpix, ypix);
+            prev_y = ypix / 2;
+        }
+        
+        for (int k = 0; k < cs; k += 2) {
+            float val = io->owav[ow + k];
+            int y = ypix / 2 - (int)(val * (ypix / 2));
+            if (y < 0) y = 0;
+            if (y >= ypix) y = ypix - 1;
+            
+            if (plot_x > 0) {
+                gr_line(plot_x - 1, prev_y, plot_x, y, 10);
+            }
+            prev_y = y;
+            plot_x++;
+            
+            if (plot_x >= xpix) {
+                plot_x = 0;
+                gr_update(0);
+                gr_clrb(0, 0, xpix, ypix);
+                break;
+            }
+        }
+        
+        static int update_counter = 0;
+        if (plot_x > 0 && (++update_counter % 5 == 0)) {
+            gr_update(0);
+        }
     }
 }
 
@@ -260,11 +350,31 @@ stream_prepare(I_O *io, MHA *mha, char *msg)
     return (0);
 }
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+extern int chk_event();
+#endif
+
+static int stream_start_thread_func(void *arg) {
+    I_O *io = (I_O *)arg;
+    int w = io->wait;
+    while (get_aud(io)) {
+        put_aud(io, &state[0]);
+#ifdef __EMSCRIPTEN__
+        chk_event();
+        emscripten_sleep(w > 0 ? w : 10);
+#else
+        msleep(w);
+#endif
+    }
+    return 0;
+}
+
 void
 stream_start(I_O *io, STA *st)
 {
     float *x, *y;
-    int i, j, m, n, cs, nk, w;
+    int i, j, m, n, cs, nk;
     double t1, t2;
 
     process_chunk = (void (*)(void **, float *, float *, int)) st->proc;
@@ -290,11 +400,17 @@ stream_start(I_O *io, STA *st)
             printf("(%.3g/%.3g) = %.3g\n", t2, t1, t2 / t1);
         }
     } else {
-        w = io->wait;       // wait time
-        while (get_aud(io)) {
-            put_aud(io, st);
-            msleep(w);
+#ifdef __EMSCRIPTEN__
+        stream_start_thread_func(io);
+#else
+        SDL_Thread *tid = SDL_CreateThread(stream_start_thread_func, "AudioStream", io);
+        if (tid) {
+            SDL_DetachThread(tid);
+        } else {
+            // fallback if thread creation fails
+            stream_start_thread_func(io);
         }
+#endif
     }
 }
 
@@ -303,10 +419,15 @@ stream_start(I_O *io, STA *st)
 void
 stream_init(MHA *mha)
 {
+    printf("DEBUG: stream_init START\n"); fflush(stdout);
     if (svl == NULL) {
         svl = (VAR *) calloc(MAX_VAR, sizeof(VAR));
+    } else {
+        var_list_clear(svl);
+        nsv = 0;
     }
     // initialize stream parameters
+    printf("DEBUG: stream_init variables\n"); fflush(stdout);
     var_list_add(svl, "srate"  , &mha->sr     , 1, SP_DTYP_F8, &nsv);
     var_list_add(svl, "chunk"  , &mha->cs     , 1, SP_DTYP_I4, &nsv);
     var_list_add(svl, "device" , &mha->io_dev , 1, SP_DTYP_I4, &nsv);
@@ -317,6 +438,7 @@ stream_init(MHA *mha)
     var_list_add(svl, "process", mha->process , 1, SP_DTYP_U1, &nsv);
     var_list_add(svl, "input"  , mha->input   , 1, SP_DTYP_U1, &nsv);
     var_list_add(svl, "output" , mha->output  , 1, SP_DTYP_U1, &nsv);
+    printf("DEBUG: stream_init done variables\n"); fflush(stdout);
     var_list_add(svl, "spl_ref", &mha->spl_ref, 1, SP_DTYP_F8, &nsv);
     var_list_add(svl, "rms_lev", &mha->rms_lev, 1, SP_DTYP_F8, &nsv);
     // initialize I/O
@@ -363,6 +485,12 @@ void
 stream_cleanup(void)
 {
     var_list_cleanup(svl);
+}
+
+void
+stream_close(I_O *io)
+{
+    ar_io_close(io->iod);
 }
 
 void
@@ -442,14 +570,13 @@ sound_check(double rate, int io_dev)
 	return;
     }
     ar_set_fmt(io_dev, fmt);
-    printf("output: ");
-    fflush(stdout);
     for (i = 0; i < nseg; i++) {
         siz[i] = np;
 	for (j = 0; j < nchn; j++) {
             out[i * nchn + j] = ((j * 2) == i) ? s : z;
 	}
     }
+    printf("output (v2): ");
     ar_out_prepare(io_dev, out, siz, nseg, nswp);
     ar_io_start(io_dev);
     cseg = lseg = -1;
@@ -512,6 +639,7 @@ play_wave(I_O *io, int o)
 	if (cseg == lseg) {
 	    msleep(80);
 	}
+        lseg = cseg;
 	cseg = ar_io_cur_seg(io->iod);
     }
     printf("\n");
