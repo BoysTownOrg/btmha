@@ -88,8 +88,6 @@ int
 var_list_index(VAR *vl, char *name)
 {
     int i;
-
-    // find end of var list
     for (i = 0; i < MAX_VAR; i++) {
         if (vl[i].name && (strcmp(vl[i].name, name) == 0)) {
             return (i);
@@ -107,7 +105,7 @@ var_list_get(VAR *vl, char *name, void *data, int dtyp, int n)
 
     d = var_list_index(vl, name);
     if (d < 0) {
-        e = -1;
+        return -1;
     } 
     nn = vl[d].rows * vl[d].cols;
     if (nn > n) nn = n;
@@ -144,7 +142,7 @@ var_list_set(VAR *vl, char *name, void *data, int dtyp, int n)
 
     d = var_list_index(vl, name);
     if (d < 0) {
-        e = -1;
+        return -1;
     } 
     nn = vl[d].rows * vl[d].cols;
     if (nn > n) nn = n;
@@ -414,6 +412,24 @@ var_list_show(VAR *vl, char *line)
 }
 
 void
+var_list_save(VAR *vl, const char *filename)
+{
+    FILE *fp = fopen(filename, "w");
+    if (!fp) {
+        printf("save: unable to open %s for writing\n", filename);
+        return;
+    }
+    char ans[256];
+    for (int i = 0; i < MAX_VAR; i++) {
+        if (vl[i].name) {
+            var_list_answer(vl, i, ans);
+            fprintf(fp, "%s = %s\n", vl[i].name, ans);
+        }
+    }
+    fclose(fp);
+}
+
+void
 var_list_delete(VAR *vl, char *name)
 {
     int i;
@@ -437,7 +453,9 @@ var_list_clear(VAR *vl)
     // delete all variables
     for (i = 0; i < MAX_VAR; i++) {
         if (vl[i].name) {
+            fflush(stdout);
             free(vl[i].name);
+            fflush(stdout);
             free(vl[i].data);
             vl[i].name = NULL;
             vl[i].data = NULL;

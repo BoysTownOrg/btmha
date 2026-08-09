@@ -5,6 +5,10 @@
 #include <string.h>
 #include <ctype.h>
 #include <math.h>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include <time.h>
 
 #include <sigpro.h>
@@ -48,7 +52,7 @@ static char *banner = "==== Boys Town Master Hearing Aid ====";
 static char* path_dirs[8] = { "", ""};
 static char quit = 0;
 static char msg[MAX_MSG];
-static int prepared = 0;
+int prepared = 0;
 static int npath = 2;
 static int processed = 0;
 static int line_number = 0;
@@ -57,7 +61,7 @@ static int inclev = 0;
 static FILE *lfp_lst[MAX_INC];
 static VAR *lvl = NULL;
 static VAR *ovl = NULL;
-static STA state[MAX_STA];
+STA state[MAX_STA];
 static MHA def_mha = {
     24000,
     32, 0, 1, 1, 0, 40, 1, 0,
@@ -317,7 +321,9 @@ do_assign(char *line)
     int nn = is_non_numeric(line);
     if (var_list_assign(lvl, line, nn, interactive_mode)) {
         process_replace(line, lvl);
+        printf("BEFORE stream_replace: mha.nich=%d mha.noch=%d\n", mha.nich, mha.noch);
         stream_replace(&mha, lvl);
+        printf("AFTER stream_replace: mha.nich=%d mha.noch=%d\n", mha.nich, mha.noch);
         prepared = processed = 0;
     }
 }
@@ -354,7 +360,7 @@ do_stream(char *line)
     stream_show(line);
 }
 
-static void
+void
 do_prepare(char quiet)
 {
     char *p;
@@ -392,6 +398,7 @@ do_prepare(char quiet)
     nc = rc[1];
     ni = mha.nich;
     no = mha.noch;
+    printf("DEBUG nr=%d ni=%d nc=%d no=%d\n", nr, ni, nc, no);
     if (nr != ni) {
         printf("ERROR: %s has wrong number of ", p);
         printf("input channels (%d != %d)\n", nr, ni);
@@ -648,7 +655,7 @@ parse_line(char *line, char quiet)
 }
 
 int gr_mode = 2; // needed by gr_mac.m
-#ifdef WIN32
+#if defined(WIN32) || defined(__EMSCRIPTEN__)
 extern void gr_cinit(void);
 extern void gr_line(int x1, int y1, int x2, int y2, int c);
 extern void gr_clrb(int x1, int y1, int x2, int y2);
@@ -764,6 +771,16 @@ mha_init(char quiet)
     reset_mha(quiet);
 }
 
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+void execute_command(char *cmd) {
+    if (lvl == NULL) {
+        mha_init(1);
+    }
+    parse_line(cmd, 1);
+}
+#endif
+
 static void
 state_cleanup()
 {
@@ -821,8 +838,17 @@ btmha_main(int ac, char **av)
             do_start(0);
         }
     } else {
+#ifdef __EMSCRIPTEN__
+        if (EM_ASM_INT({ return ENVIRONMENT_IS_NODE ? 1 : 0; })) {
+            interactive_mode++;
+            interactive(0, &quit);
+        } else {
+            emscripten_exit_with_live_runtime();
+        }
+#else
          interactive_mode++;
          interactive(0, &quit);
+#endif
     }
     mha_cleanup();
     if (!quiet) puts("done...");

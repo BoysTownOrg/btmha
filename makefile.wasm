@@ -1,0 +1,48 @@
+# makefile for BTMHA WebAssembly (WASM) build
+
+CC=emcc
+AR=emar
+
+CFLAGS = -Wall -DANSI_C -O2 -I$(INCDIR) -I../chapro
+# We enable SDL2 built into Emscripten with -s USE_SDL=2
+# And enable pthreads so we can run the main BTMHA thread
+LSTFILES = $(wildcard *.lst)
+PRELOAD_ARGS = --preload-file carrots.wav $(foreach lst,$(LSTFILES),--preload-file $(lst))
+
+LFLAGS = -s USE_SDL=2 -lidbfs.js -s ASYNCIFY -s ASYNCIFY_STACK_SIZE=24576 -s "ASYNCIFY_IMPORTS=[\"emscripten_sleep\"]" -s ALLOW_MEMORY_GROWTH=1 -s MAX_WEBGL_VERSION=2 -s "EXPORTED_FUNCTIONS=['_main', '_execute_command']" -s "EXPORTED_RUNTIME_METHODS=['ccall']" $(PRELOAD_ARGS)
+
+LIBDIR=../lib
+INCDIR=/usr/local/include
+
+OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_sdl.o metrics.o arsc_wasm.o
+PFILES=afc.o agc.o cfirfb.o ciirfb.o firfb.o gha.o icmp.o iirfb.o plugin.o plugin_ver.o 
+PGMS=btmha.html
+
+all: $(PGMS) btmha_node.js
+
+btmha.html: btmha.o $(OFILES) libbtmha.a
+	$(CC) $(CFLAGS) $(LFLAGS) -o $@ $^ ../chapro/libchapro.a ../sigpro/libsigpro.a --shell-file shell_minimal.html
+	sed -i.bak 's/<script async src=btmha.js><\/script>/<script>var s = document.createElement("script"); s.src="btmha.js?v=" + Date.now(); s.async=true; document.body.appendChild(s);<\/script>/' btmha.html
+
+btmha_node.js: btmha.o $(OFILES) libbtmha.a
+	$(CC) $(CFLAGS) -s USE_SDL=2 -s ENVIRONMENT=node -s "EXPORTED_FUNCTIONS=['_main', '_execute_command']" -s "EXPORTED_RUNTIME_METHODS=['ccall']" -s ASYNCIFY -s ASYNCIFY_STACK_SIZE=24576 -s "ASYNCIFY_IMPORTS=[\"emscripten_sleep\"]" --preload-file carrots.wav -o $@ $^ ../chapro/libchapro.a ../sigpro/libsigpro.a
+
+libbtmha.a: $(PFILES)
+	$(AR) rs libbtmha.a $(PFILES)
+
+%.o: %.c
+	$(CC) $(CFLAGS) -s USE_SDL=2  -c $< -o $@
+
+clean:
+	rm -f *.o *.a $(PGMS) btmha.wasm btmha.js btmha.worker.js
+
+
+-include .env
+
+deploy: $(PGMS)
+	@if [ -z "$(FTP_URL)" ]; then echo "Error: FTP_URL is not set in .env"; exit 1; fi
+	curl -T btmha.html "$(FTP_URL)/btmha.html"
+	curl -T btmha.html "$(FTP_URL)/index.html"
+	curl -T btmha.js "$(FTP_URL)/btmha.js"
+	curl -T btmha.wasm "$(FTP_URL)/btmha.wasm"
+	curl -T btmha.data "$(FTP_URL)/btmha.data"

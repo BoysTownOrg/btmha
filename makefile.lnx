@@ -1,17 +1,17 @@
 # makefile for BTMHA under Linux
 
-LIBS=-lsigpro -lchapro -larsc -lasound -ldl -lm -lz -lX11 -lpthread
+LIBS=/usr/local/lib/libsigpro.a ../chapro/libchapro.a /usr/local/lib/libarsc.a -lz -lm -lSDL2 -lpthread
 CC=gcc
 AR=ar
 
-CFLAGS=-Wall -Wno-unknown-pragmas -Wno-unused-result -I$(INCDIR) -I/usr/X11R6/include -fPIC -O2
-LFLAGS=-L$(LIBDIR) -L/usr/X11R6/lib
+CFLAGS=-Wall -Dlinux -DALSA -DANSI_C -I$(INCDIR) -O2
+LFLAGS=-L$(LIBDIR)
 
 LIBDIR=/usr/local/lib
 INCDIR=/usr/local/include
 BINDIR=/usr/local/bin
 
-OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_xw.o 
+OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_sdl.o metrics.o
 PFILES=afc.o agc.o cfirfb.o ciirfb.o firfb.o gha.o icmp.o iirfb.o plugin.o plugin_ver.o 
 PGMS=btmha
 

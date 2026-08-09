@@ -1,19 +1,19 @@
 # makefile for BTMHA under MacOS
 
-LIBS=/usr/local/lib/libsigpro.a ../chapro/libchapro.a /usr/local/lib/libarsc.a -lz -lm
+LIBS=/usr/local/lib/libsigpro.a ../chapro/libchapro.a /usr/local/lib/libarsc.a -lz -lm -lSDL2
 CC=gcc
 AR=ar
 
-CFLAGS = -Wall -arch arm64 -DMAC -Dlinux -DALSA -DANSI_C -fPIC -I$(INCDIR) -fPIC -O2
+CFLAGS = -Wall -arch arm64 -DMAC -Dlinux -DALSA -DANSI_C -fPIC -I$(INCDIR) -fPIC -O2 -I/opt/homebrew/include
 LFLAGS= -arch arm64 -framework CoreServices  -framework CoreAudio \
-        -framework AudioUnit -framework AudioToolbox -framework Cocoa
+        -framework AudioUnit -framework AudioToolbox -framework Cocoa -L/opt/homebrew/lib
 
 LIBDIR=/usr/local/lib
 INCDIR=/usr/local/include
 BINDIR=/usr/local/bin
 
-OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_mac.o 
-PFILES=afc.o agc.o cfirfb.o ciirfb.o firfb.o gha.o icmp.o iirfb.o plugin.o plugin_ver.o 
+OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_sdl.o metrics.o 
+PFILES=afc.o agc.o cfirfb.o ciirfb.o firfb.o gha.o icmp.o iirfb.o plugin.o plugin_ver.o
 PGMS=btmha
 
 all: $(PGMS) $(PLUGINS)

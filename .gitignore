@@ -1,0 +1,36 @@
+# Environment & secrets
+.env
+
+# Build artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.exe
+*.pdb
+*.bak
+*~
+build/
+.vs/
+lib_Debug/
+*.user
+*.suo
+*.VC.db
+
+# WASM build outputs
+btmha.html
+btmha.js
+btmha.wasm
+btmha.data
+btmha.worker.js
+btmha_node.js
+btmha_node.wasm
+btmha_node.data
+
+# Logs and local scratch files
+*.log
+err_*.txt
+errors.txt
+patch.diff

@@ -83,7 +83,7 @@ put_aud(I_O *io, STA *st)
     int cs, od, iw, ow, nd, ns;
 
     cs = io->cs;
-    if ((io->oseg + io->mseg) == io->pseg) {
+    while ((io->oseg + io->mseg) > io->pseg) {
         od = io->pseg * cs;
         nd = io->nrep * io->nwav - od;
         ow = (io->pseg % io->mseg) * cs;
@@ -264,7 +264,7 @@ init_wav(I_O *io, char *msg)
         io->owav = (float *) calloc(io->cs * (io->mseg + 1), sizeof(float));
 	io->nsmp = io->nwav * io->nrep;
     } 
-    io->pseg = io->mseg;
+    io->pseg = 0;
     return (0);
 }
 
@@ -419,7 +419,6 @@ stream_start(I_O *io, STA *st)
 void
 stream_init(MHA *mha)
 {
-    printf("DEBUG: stream_init START\n"); fflush(stdout);
     if (svl == NULL) {
         svl = (VAR *) calloc(MAX_VAR, sizeof(VAR));
     } else {
@@ -427,7 +426,6 @@ stream_init(MHA *mha)
         nsv = 0;
     }
     // initialize stream parameters
-    printf("DEBUG: stream_init variables\n"); fflush(stdout);
     var_list_add(svl, "srate"  , &mha->sr     , 1, SP_DTYP_F8, &nsv);
     var_list_add(svl, "chunk"  , &mha->cs     , 1, SP_DTYP_I4, &nsv);
     var_list_add(svl, "device" , &mha->io_dev , 1, SP_DTYP_I4, &nsv);
@@ -438,7 +436,6 @@ stream_init(MHA *mha)
     var_list_add(svl, "process", mha->process , 1, SP_DTYP_U1, &nsv);
     var_list_add(svl, "input"  , mha->input   , 1, SP_DTYP_U1, &nsv);
     var_list_add(svl, "output" , mha->output  , 1, SP_DTYP_U1, &nsv);
-    printf("DEBUG: stream_init done variables\n"); fflush(stdout);
     var_list_add(svl, "spl_ref", &mha->spl_ref, 1, SP_DTYP_F8, &nsv);
     var_list_add(svl, "rms_lev", &mha->rms_lev, 1, SP_DTYP_F8, &nsv);
     // initialize I/O
@@ -582,7 +579,11 @@ sound_check(double rate, int io_dev)
     cseg = lseg = -1;
     while(cseg < nseg) {
 	if (cseg == lseg) {
+	    #ifdef __EMSCRIPTEN__
+	    emscripten_sleep(10);
+#else
 	    msleep(10);
+#endif
 	} else {
 	    if ((cseg % 2) == 0) {
 		printf("%d___", cseg / 2 + 1);
@@ -637,7 +638,11 @@ play_wave(I_O *io, int o)
     cseg = lseg = -1;
     while(cseg < nseg) {
 	if (cseg == lseg) {
+	    #ifdef __EMSCRIPTEN__
+	    emscripten_sleep(80);
+#else
 	    msleep(80);
+#endif
 	}
         lseg = cseg;
 	cseg = ar_io_cur_seg(io->iod);
