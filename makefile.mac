@@ -36,6 +36,10 @@ tst: $(PGMS) $(PLUGINS)
 	./btmha tst_cffsc
 	./btmha tst_afc
 
+.PHONY: test
+test:
+	sh ./run_tests.sh
+
 btmha : btmha.o $(OFILES) libbtmha.a
 	$(CC) $(LFLAGS) -o $@ $^ $(LIBS)
 

@@ -40,7 +40,7 @@ opt_add(STA *st, int o)
     double *dvar;
     void **cp;
 
-    if (o > 0) {
+    if (o > 0 && nopt < 4) {
         cp = st->cp;
         dvar =  (double *) cp[_dvar];
         dopt[nopt] = dvar + o;
@@ -126,7 +126,11 @@ afc_error(float *par, void *v)
         }
     }
     err = (mxqm < 1e-9) ? -900 : 10 * log10(mxqm);
-    if (iqm > 1) fme = 10 * log10(qm[iqm - 1]);
+    if (iqm > 1 && qm[iqm - 1] > 0) {
+        fme = 10 * log10(qm[iqm - 1]);
+    } else {
+        fme = -900;
+    }
     if (dbg) {
         printf("afc: %8.6f %8.6f %8.6f %6.2f\n", par[0], par[1], par[2], err);
     } else if (prn) {
@@ -152,7 +156,7 @@ print_par(float *par, VAR *vl, int nv, char *lab)
 void
 optimize_afc(I_O *iop, STA *stp, VAR *vl, int nv, double t, char *msg)
 {
-    float par0[3], par[3];
+    float par0[4], par[4];
     int i;
 
     if (stp->type != STYP_PLG) {

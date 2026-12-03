@@ -1,55 +1,148 @@
-BTMHA - Boys Town "Master Hearing Aid" Simulation
+# BTMHA — Boys Town Master Hearing Aid Simulation
 
-IntroductionBTMHA provides a software platform for exploration of hearing-aid signal processing.The BTMHA program performs three primary tasks:
+## Introduction
 
-    (1) Establishes input and output streams.
-    (2) Sets up a signal processor between the input and output.
-    (3) Starts the stream and maintains its operation until finished.The inputs and outputs may be files or may be an audio device. The signal processing may be a single plugin that is precompiled in a separate file or may be a combination of multiple plugins connected by mixers into chains and banks.
-The software design is intended to support three levels of users:
+BTMHA provides a modular C software platform for exploring, prototyping, and exporting hearing-aid signal processing algorithms.
 
-    (1) Research Audiologists who want the ability to easily adjust signal-processing parameters.
-    (2) Application engineers who want to reconfigure existing signal-processing plugins without recompiling code.
-    (3) Signal-processing engineers who want to code new algorithms.A modular design has been adopted to replacement of code with alternative implementations. The program is written entirely in C to reduce its system dependence. The installation “footprint” is kept small by limiting its software package dependence to three open-source libraries developed at BTNRH.
+The BTMHA engine performs three primary tasks:
 
-Source Code InstallationThe dependence of BTMHA on other software packages is limited to three BTNRH libraries:    (1) ARSC – a library of functions for platform-independent access of audio devices.    (2) SIGPRO – a library of basic signal-processing functions.    (3) CHAPRO – a library of functions for simulating hearing-aid signal processing.
-Although the source code compiles and runs under three different operating systems (MacOS, Windows, and Linux), version 0.05 has only been fully tested under MacOS in a Terminal window. The following installation instructions are for the Mac.Compilation in the MacOS Terminal window requires prior installation of Xcode command-line tools. 
-    % xcode-select --installIn your preferred source-code folder, clone the three requisite library repositories.
+1. Establishes input and output streams (WAV files, built-in stimuli, or live audio devices).
+2. Configures a signal processor between input and output (a single plugin, or chains and banks of plugins connected by mixers).
+3. Runs the stream—offline or in real time—with interactive parameter tuning, plotting, and standalone C/firmware export.
 
-    % git clone https://github.com/BoysTownorg/arsc    % git clone https://github.com/BoysTownorg/sigpro    % git clone https://github.com/BoysTownorg/chaproIn each of the three subfolders (arsc, sigpro, chapro) build and install the library.    % cd <library name>    % cp makefile.mac Makefile    % make    % sudo make installThe final step is to install the BTMHA source code. 
+The design supports three levels of users:
 
-    % git clone https://github.com/BoysTownorg/btmha
-    % cd btmha    % cp makefile.mac Makefile    % make    % sudo make installIn addition to copying the btmha executable file to /usr/local/bin, the installationprocedure also copies example plugins to /usr/local/lib.
+1. **Research Audiologists** who want to adjust signal-processing parameters interactively or via `.lst` scripts.
+2. **Application Engineers** who want to reconfigure existing plugins into custom chains/banks or export standalone C firmware without rewriting DSP code.
+3. **Signal-Processing Engineers** who want to implement and benchmark new hearing-aid algorithms.
 
-Command-Line Execution
+## Dependencies
 
-The BTMHA program has a command-line interface and accepts use input from tree sources: command-line arguments, interactive mode, and list files. The command-line option -h displays a list of options.
+BTMHA relies on three open-source BTNRH libraries:
 
-    % btmha -h
-    usage: btmha [-options] [list_file] ...
-    options
-    -h    display usage info
-    -i    interactive mode
-    -q    quiet mode
-    -v    display version
+1. **ARSC** (`https://github.com/BoysTownOrg/arsc`) — platform-independent audio device I/O.
+2. **SIGPRO** (`https://github.com/BoysTownOrg/sigpro`) — core signal-processing, WAV/MAT file I/O, and variable utilities.
+3. **CHAPRO** (`https://github.com/BoysTownOrg/chapro`) — hearing-aid DSP modules (filterbanks, WDRC/AGC, instantaneous compression, adaptive feedback cancellation).
 
-A good way to discover what BTMHA can do is to use its interactive mode.
+Desktop graphical builds (`makefile.mac`, `makefile.lnx`, `makefile.w32`) also use **SDL2** (`libSDL2`). Headless CLI (`makefile.arm`, `VS16`) and Python (`setup.py`) builds do not require SDL2.
 
-    % btmha -i
-    ==== Boys Town Master Hearing Aid ====
-    >>
+## Building from Source
 
-See the User Manual (https://github.com/BoysTownorg/btmha/blob/main/btmha.pdf) for a brief tutorial.
+### 1. Build and Install the BTNRH Libraries (macOS / Linux)
 
-Windows Demo InstallationTo install a precompiled version of BTMHA, download the demonstration files, which consists of the BTMHA executable for Windows and several examples of LST file, from http://audres.org/downloads/btmha-dem.zip. Right-click to "Extract All..." 
+On macOS, install Xcode Command Line Tools (`xcode-select --install`) and SDL2 (e.g., `brew install sdl2`). On Debian/Ubuntu Linux, install `build-essential`, `zlib1g-dev`, and `libsdl2-dev`.
 
-In the newly extracted btmha-dem folder, double-click btmha.exe, and, if necessary give Windows permission to run the program. 
+Clone and install the three libraries:
 
-See the User Manual (https://github.com/BoysTownorg/btmha/blob/main/btmha.pdf) for a brief tutorial.
-Contributors
+```sh
+git clone https://github.com/BoysTownOrg/arsc
+git clone https://github.com/BoysTownOrg/sigpro
+git clone https://github.com/BoysTownOrg/chapro
+```
 
-Contact Stephen.Neely@boystown.org or Daniel.Rasetshwane@boystown.org to contribute code to the repo.
+In each library folder (`arsc`, `sigpro`, `chapro`), build and install using the matching platform makefile (`makefile.mac` on macOS, `makefile.lnx` on Linux):
 
-License
+```sh
+cd <library>
+make -f makefile.mac        # or makefile.lnx on Linux
+sudo make -f makefile.mac install
+```
 
-Creative Commons?
+### 2. Build BTMHA
 
+```sh
+git clone https://github.com/BoysTownOrg/btmha
+cd btmha
+```
+
+- **macOS (SDL2 GUI + CLI):**
+  ```sh
+  make -f makefile.mac
+  sudo make -f makefile.mac install
+  ```
+- **Linux (SDL2 GUI + CLI):**
+  ```sh
+  make -f makefile.lnx
+  sudo make -f makefile.lnx install
+  ```
+- **Windows (Visual Studio / headless CLI):** Open `VS16/btmha.sln` and build `btmha_lib` + `btmha`.
+- **Windows (MinGW + SDL2):**
+  ```sh
+  make -f makefile.w32
+  ```
+- **Linux/ARM (cross-compiled headless CLI):**
+  ```sh
+  make -f makefile.arm
+  ```
+- **WebAssembly Web App (Emscripten):**
+  ```sh
+  make -f makefile.wasm
+  ```
+  To deploy via FTP (`make -f makefile.wasm deploy`), create a local `.env` file (gitignored) containing `FTP_URL=ftp://user:pass@host/path`.
+- **Python C-Extension (`btmha` module):**
+  ```sh
+  make -f makefile.mac libbtmha.a   # or makefile.lnx
+  python3 setup.py build_ext --inplace
+  python3 test_python_api.py
+  ```
+
+## Command-Line & Interactive Usage
+
+BTMHA accepts input from command-line arguments, `.lst` script files, and an interactive prompt.
+
+```sh
+btmha -h
+```
+
+```text
+usage: btmha [-options] [list_file] ...
+options
+-h    display usage info
+-i    interactive mode
+-q    quiet mode
+-v    display version
+```
+
+Start an interactive session:
+
+```sh
+btmha -i
+```
+
+Key interactive commands (run `help` inside BTMHA for the full list):
+
+| Command | Description |
+| --- | --- |
+| `list` / `stream` | Inspect list variables or I/O stream settings |
+| `plugin` / `chain` / `bank` / `mixer` | Inspect processor definitions |
+| `prepare` / `start` | Prepare state and run signal processing |
+| `play` | Stream input (or `@` output) WAV to the audio device |
+| `plot <var>` | Plot a float or double array variable |
+| `optimize` | Optimize AFC parameters (see `tst_gha.lst`) |
+| `export [name]` | Export list variables to `<name>.c` / `<name>.h` |
+| `export_fw [name]` | Export standalone CHAPRO firmware C source/header files |
+| `intersect` | Show intersections between list variables and plugin parameters |
+| `device` / `sndchk` | List audio devices or run a sound check |
+| `cd` / `clear` / `reset` / `ver` / `quit` | Directory, state management, version, and exit |
+
+See the [User Manual](btmha.pdf) for a full tutorial and example scripts (`gha_demo.lst`, `tst_gha.lst`, `tst_ifio.lst`, etc.).
+
+## Testing
+
+Run the automated compile, web-shell, and smoke test script:
+
+```sh
+./run_tests.sh
+# or via make:
+make -f makefile.mac test
+```
+
+If a built `./btmha` executable is present (or specified via `BTMHA_BIN=/path/to/btmha`), `run_tests.sh` also runs end-to-end CLI checks, verifies `export` and `export_fw` C code generation across all 8 plugins and chains against `chapro.h`, and checks generated WAV output.
+
+## Contributors
+
+Contact `Stephen.Neely@boystown.org` or `Daniel.Rasetshwane@boystown.org` to contribute code to the repository.
+
+## Copyright & Redistribution
+
+Copyright Boys Town National Research Hospital. Non-profit redistribution permitted (see `version.h`).
