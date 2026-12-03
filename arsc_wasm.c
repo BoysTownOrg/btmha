@@ -19,15 +19,9 @@ static int current_sample_in_seg = 0;
 static int is_playing = 0;
 
 static void audio_callback(void *userdata, Uint8 *stream, int len) {
+    (void)userdata;
     float *out = (float *)stream;
     int frames = len / (sizeof(float) * num_channels);
-    static int logged = 0;
-    if (logged < 10) {
-        EM_ASM({
-            console.log("audio_callback called, frames=", $0);
-        }, frames);
-        logged++;
-    }
 
     if (!is_playing || num_segs == 0) {
         memset(stream, 0, len);
@@ -97,16 +91,26 @@ int ar_out_open(int dev, double rate, int nchn) {
 }
 
 void ar_err_msg(int err, char *msg, int maxlen) {
-    strncpy(msg, SDL_GetError(), maxlen);
+    (void)err;
+    if (msg && maxlen > 0) {
+        strncpy(msg, SDL_GetError(), maxlen - 1);
+        msg[maxlen - 1] = '\0';
+    }
 }
 
 int ar_dev_name(int dev, char *name, int maxlen) {
-    strncpy(name, "WASM Audio", maxlen);
+    (void)dev;
+    if (name && maxlen > 0) {
+        strncpy(name, "WASM Audio", maxlen - 1);
+        name[maxlen - 1] = '\0';
+    }
     return 0;
 }
 
 int ar_set_fmt(int dev, int *fmt) {
     // Ignored, we enforce AUDIO_F32SYS
+    (void)dev;
+    (void)fmt;
     return 0;
 }
 
@@ -116,6 +120,10 @@ static void *copied_out_ptrs[MAX_SEG * MAX_CHN];
 static int32_t copied_out_siz[MAX_SEG];
 
 int ar_out_prepare(int dev, void *out, int32_t *siz, int nseg, int nswp) {
+    (void)dev;
+    if (!out || !siz || nseg <= 0 || nseg > MAX_SEG || num_channels <= 0 || num_channels > MAX_CHN) {
+        return 1;
+    }
     SDL_LockAudioDevice(audio_dev);
     void **in_out = (void **)out;
     for (int i = 0; i < nseg; i++) {
@@ -136,23 +144,16 @@ int ar_out_prepare(int dev, void *out, int32_t *siz, int nseg, int nswp) {
 }
 
 int ar_io_start(int dev) {
+    (void)dev;
     is_playing = 1;
     if (audio_dev) {
         SDL_PauseAudioDevice(audio_dev, 0);
     }
-    EM_ASM({
-        console.log("ar_io_start: unpaused audio device");
-        if (typeof SDL2 !== 'undefined' && SDL2.audioContext) {
-            console.log("AudioContext state:", SDL2.audioContext.state);
-        }
-    });
     return 0;
 }
 
 int ar_io_cur_seg(int dev) {
-    EM_ASM({
-        console.log("ar_io_cur_seg called, segments_played=", $0);
-    }, segments_played);
+    (void)dev;
     return segments_played;
 }
 

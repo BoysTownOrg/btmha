@@ -14,14 +14,18 @@ sources = [
     'stream.c',
     'export_firmware.c',
     'gr_headless.c',
+    'metrics.c',
 ]
 
 include_dirs = ['/usr/local/include']
-extra_objects = ['libbtmha.a', '../chapro/libchapro.a']
+chapro_lib = '../chapro/libchapro.a' if os.path.exists('../chapro/libchapro.a') else '/usr/local/lib/libchapro.a'
+extra_objects = ['libbtmha.a', chapro_lib]
 
+define_macros = [('BTMHA_LIB', None)]
 if sys.platform == 'darwin':
     extra_objects.extend(['/usr/local/lib/libsigpro.a', '/usr/local/lib/libarsc.a'])
     extra_link_args = ['-lz']
+    define_macros.extend([('MAC', None), ('linux', None), ('ALSA', None), ('ANSI_C', None)])
 else:
     extra_link_args = ['-lsigpro', '-larsc', '-lz']
 
@@ -30,7 +34,7 @@ module = Extension('btmha',
                    include_dirs=include_dirs,
                    extra_objects=extra_objects,
                    extra_link_args=extra_link_args,
-                   define_macros=[('MAC', None), ('linux', None), ('ALSA', None), ('ANSI_C', None)] if sys.platform == 'darwin' else [])
+                   define_macros=define_macros)
 
 setup(name='btmha',
       version='1.0',

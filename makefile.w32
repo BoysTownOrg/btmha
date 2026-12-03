@@ -1,15 +1,17 @@
 # makefile for BTMHA under Windows (MinGW)
 
-CC=gcc
-AR=ar
-
-CFLAGS=-Wall -Wno-unknown-pragmas -Wno-unused-result -I$(INCDIR) -DWIN32 -O2
-LFLAGS = -L$(LIBDIR)
-LIBS = ../chapro/libchapro.a $(LIBDIR)/libsigpro.a -lSDL2 -lmingw32 -lSDL2main
-
 LIBDIR=/usr/local/lib
 INCDIR=/usr/local/include
 BINDIR=/usr/local/bin
+
+CHAPRO_LIB ?= $(if $(wildcard ../chapro/libchapro.a),../chapro/libchapro.a,$(LIBDIR)/libchapro.a)
+
+CC=gcc
+AR=ar
+
+CFLAGS=-Wall -Wno-unknown-pragmas -Wno-unused-result -I$(INCDIR) -DWIN32 -DUSE_SDL -O2
+LFLAGS = -L$(LIBDIR)
+LIBS = $(CHAPRO_LIB) $(LIBDIR)/libsigpro.a -lSDL2 -lmingw32 -lSDL2main
 
 OFILES = eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_sdl.o metrics.o
 PFILES=afc.o agc.o cfirfb.o ciirfb.o firfb.o gha.o icmp.o iirfb.o plugin.o plugin_ver.o 

@@ -321,9 +321,7 @@ do_assign(char *line)
     int nn = is_non_numeric(line);
     if (var_list_assign(lvl, line, nn, interactive_mode)) {
         process_replace(line, lvl);
-        printf("BEFORE stream_replace: mha.nich=%d mha.noch=%d\n", mha.nich, mha.noch);
         stream_replace(&mha, lvl);
-        printf("AFTER stream_replace: mha.nich=%d mha.noch=%d\n", mha.nich, mha.noch);
         prepared = processed = 0;
     }
 }
@@ -398,7 +396,6 @@ do_prepare(char quiet)
     nc = rc[1];
     ni = mha.nich;
     no = mha.noch;
-    printf("DEBUG nr=%d ni=%d nc=%d no=%d\n", nr, ni, nc, no);
     if (nr != ni) {
         printf("ERROR: %s has wrong number of ", p);
         printf("input channels (%d != %d)\n", nr, ni);
@@ -608,7 +605,7 @@ parse_line(char *line, char quiet)
     } else if (cmd_prefx(line, "device")) {     // device command
         do_device();
     } else if (cmd_match(line, "export_fw")) {  // export firmware command
-        char *fn = skipwhite(line);
+        char *fn = skipwhite(skipalphnum(line));
         if (*fn == '\0') {
             fn = "btmha_firmware";
         }
@@ -655,14 +652,7 @@ parse_line(char *line, char quiet)
 }
 
 int gr_mode = 2; // needed by gr_mac.m
-#if defined(WIN32) || defined(__EMSCRIPTEN__)
-extern void gr_cinit(void);
-extern void gr_line(int x1, int y1, int x2, int y2, int c);
-extern void gr_clrb(int x1, int y1, int x2, int y2);
-extern void gr_update(int mstatus);
-#define gr_init gr_cinit
-#define gr_flush() gr_update(0)
-#else
+#ifdef USE_XW
 extern void xw_init(void);
 extern void xw_line(int x1, int y1, int x2, int y2, int c);
 extern void xw_clrb(int x1, int y1, int x2, int y2);
@@ -671,8 +661,24 @@ extern void xw_flush(void);
 #define gr_line xw_line
 #define gr_clrb xw_clrb
 #define gr_flush xw_flush
+#else
+extern void gr_cinit(void);
+extern void gr_line(int x1, int y1, int x2, int y2, int c);
+extern void gr_clrb(int x1, int y1, int x2, int y2);
+extern void gr_update(int mstatus);
+#define gr_init gr_cinit
+#define gr_flush() gr_update(0)
 #endif
 extern int xpix, ypix;
+
+static double
+plot_value_at(const VAR *v, int j)
+{
+    if (v->dtyp == SP_DTYP_F4) {
+        return (double)((const float *)v->data)[j];
+    }
+    return ((const double *)v->data)[j];
+}
 
 static void
 do_plot(char *line)
@@ -689,7 +695,7 @@ do_plot(char *line)
         return;
     }
 
-    if (lvl[i].dtyp != 8 && lvl[i].dtyp != 9) {
+    if (lvl[i].dtyp != SP_DTYP_F4 && lvl[i].dtyp != SP_DTYP_F8) {
         printf("plot: variable must be a float or double array\n");
         return;
     }
@@ -700,11 +706,12 @@ do_plot(char *line)
         return;
     }
 
-    double *data = (double *)lvl[i].data;
-    double min_val = data[0], max_val = data[0];
+    double min_val = plot_value_at(&lvl[i], 0);
+    double max_val = min_val;
     for (int j = 1; j < nn; j++) {
-        if (data[j] < min_val) min_val = data[j];
-        if (data[j] > max_val) max_val = data[j];
+        double val = plot_value_at(&lvl[i], j);
+        if (val < min_val) min_val = val;
+        if (val > max_val) max_val = val;
     }
 
     gr_init(); // Initialize graphics window
@@ -720,11 +727,12 @@ do_plot(char *line)
     if (range == 0) range = 1.0;
 
     int prev_x = margin_x;
-    int prev_y = ypix - margin_y - (int)((data[0] - min_val) / range * plot_h);
+    int prev_y = ypix - margin_y - (int)((plot_value_at(&lvl[i], 0) - min_val) / range * plot_h);
 
     for (int j = 1; j < nn; j++) {
+        double val = plot_value_at(&lvl[i], j);
         int x = margin_x + (j * plot_w) / (nn - 1);
-        int y = ypix - margin_y - (int)((data[j] - min_val) / range * plot_h);
+        int y = ypix - margin_y - (int)((val - min_val) / range * plot_h);
         gr_line(prev_x, prev_y, x, y, 4); // Color 4 = red
         prev_x = x;
         prev_y = y;
@@ -854,3 +862,11 @@ btmha_main(int ac, char **av)
     if (!quiet) puts("done...");
     return (0);
 }
+
+#if !defined(USE_SDL) && !defined(BTMHA_LIB)
+int
+main(int ac, char **av)
+{
+    return btmha_main(ac, av);
+}
+#endif

@@ -1,15 +1,17 @@
 # makefile for BTMHA under Linux
 
-LIBS=/usr/local/lib/libsigpro.a ../chapro/libchapro.a /usr/local/lib/libarsc.a -lz -lm -lSDL2 -lpthread
-CC=gcc
-AR=ar
-
-CFLAGS=-Wall -Dlinux -DALSA -DANSI_C -I$(INCDIR) -O2
-LFLAGS=-L$(LIBDIR)
-
 LIBDIR=/usr/local/lib
 INCDIR=/usr/local/include
 BINDIR=/usr/local/bin
+
+CHAPRO_LIB ?= $(if $(wildcard ../chapro/libchapro.a),../chapro/libchapro.a,$(LIBDIR)/libchapro.a)
+
+LIBS=$(LIBDIR)/libsigpro.a $(CHAPRO_LIB) $(LIBDIR)/libarsc.a -lz -lm -lSDL2 -lpthread
+CC=gcc
+AR=ar
+
+CFLAGS=-Wall -Dlinux -DALSA -DANSI_C -DUSE_SDL -I$(INCDIR) -O2
+LFLAGS=-L$(LIBDIR)
 
 OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_sdl.o metrics.o
 PFILES=afc.o agc.o cfirfb.o ciirfb.o firfb.o gha.o icmp.o iirfb.o plugin.o plugin_ver.o 

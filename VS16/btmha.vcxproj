@@ -91,7 +91,10 @@
   <ItemGroup>
     <ClCompile Include="..\btmha.c" />
     <ClCompile Include="..\eval.c" />
+    <ClCompile Include="..\export_firmware.c" />
+    <ClCompile Include="..\gr_headless.c" />
     <ClCompile Include="..\interactive.c" />
+    <ClCompile Include="..\metrics.c" />
     <ClCompile Include="..\optimize.c" />
     <ClCompile Include="..\process.c" />
     <ClCompile Include="..\state.c" />
@@ -101,6 +104,7 @@
   <ItemGroup>
     <ClInclude Include="..\btmha.h" />
     <ClInclude Include="..\eval.h" />
+    <ClInclude Include="..\process.h" />
     <ClInclude Include="..\var_list.h" />
     <ClInclude Include="..\version.h" />
     <ClInclude Include="resource.h" />

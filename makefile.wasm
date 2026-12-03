@@ -3,7 +3,7 @@
 CC=emcc
 AR=emar
 
-CFLAGS = -Wall -DANSI_C -O2 -I$(INCDIR) -I../chapro
+CFLAGS = -Wall -DANSI_C -DUSE_SDL -O2 -I$(INCDIR) -I../chapro
 # We enable SDL2 built into Emscripten with -s USE_SDL=2
 # And enable pthreads so we can run the main BTMHA thread
 LSTFILES = $(wildcard *.lst)

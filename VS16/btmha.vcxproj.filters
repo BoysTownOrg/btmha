@@ -7,7 +7,16 @@
     <ClCompile Include="..\eval.c">
       <Filter>Source FIles</Filter>
     </ClCompile>
+    <ClCompile Include="..\export_firmware.c">
+      <Filter>Source FIles</Filter>
+    </ClCompile>
+    <ClCompile Include="..\gr_headless.c">
+      <Filter>Source FIles</Filter>
+    </ClCompile>
     <ClCompile Include="..\interactive.c">
+      <Filter>Source FIles</Filter>
+    </ClCompile>
+    <ClCompile Include="..\metrics.c">
       <Filter>Source FIles</Filter>
     </ClCompile>
     <ClCompile Include="..\optimize.c">
@@ -31,6 +40,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\eval.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\process.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\var_list.h">

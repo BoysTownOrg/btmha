@@ -29,7 +29,9 @@ extern int prepared;
 extern STA state[];
 extern void do_prepare(char quiet);
 
+#if defined(USE_SDL) && !defined(__EMSCRIPTEN__)
 #include <SDL2/SDL_thread.h>
+#endif
 
 /***********************************************************/
 
@@ -400,7 +402,7 @@ stream_start(I_O *io, STA *st)
             printf("(%.3g/%.3g) = %.3g\n", t2, t1, t2 / t1);
         }
     } else {
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || !defined(USE_SDL)
         stream_start_thread_func(io);
 #else
         SDL_Thread *tid = SDL_CreateThread(stream_start_thread_func, "AudioStream", io);
@@ -473,7 +475,7 @@ stream_replace(MHA *mha, VAR *lvl)
     var_list_get(svl, "io_wait",  &mha->io_wait, SP_DTYP_I4, 1);
     var_list_get(svl, "repeat" ,  &mha->nreps  , SP_DTYP_I4, 1);
     var_list_get(svl, "spl_ref",  &mha->spl_ref, SP_DTYP_F8, 1);
-    var_list_get(svl, "rms_ref",  &mha->rms_lev, SP_DTYP_F8, 1);
+    var_list_get(svl, "rms_lev",  &mha->rms_lev, SP_DTYP_F8, 1);
     i = var_list_index(svl, "process");
     mha->process = svl[i].data;            // processor name
 }

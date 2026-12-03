@@ -92,7 +92,7 @@ configure_compressor()
         {32.2,26.5,26.7,26.7,29.8,33.6,34.3,32.7},
         {78.7667,88.2,90.7,92.8333,98.2,103.3,101.9,99.8}
     };
-    static CHA_WDRC agc_ex = {1, 50, 24000, 119, 0, 105, 10, 105};
+    static CHA_WDRC agc_ex = {1, 50, 24000, 119, 0, 105, 10, 105, 0, 0, 0, 0};
 
     memcpy(&dsl, &dsl_ex, sizeof(CHA_DSL));
     memcpy(&agc, &agc_ex, sizeof(CHA_WDRC));
