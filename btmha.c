@@ -20,7 +20,7 @@
 #include "version.h"
 
 #define MAX_INC         10
-#define MAX_STA         1
+#define MAX_STA         2
 
 #ifdef WIN32
 #include <io.h>
@@ -270,21 +270,26 @@ do_help()
     int i;
     static char* cmd[] = {
         "bank       Displays definitions of bank processors",
+        "cd         Changes or displays the current working directory",
         "chain      Displays definitions of chain processors",
         "clear      Deletes all list variables",
         "device     Displays available audio devices and indicates selected device",
+        "export     Exports list variables to C source/header files",
+        "export_fw  Exports standalone firmware C source/header files",
         "help       Displays list of BTMHA commands",
         "intersect  Displays intersections of list variables with plugin variables",
-        "stream     Displays input / output variables",
         "list       Displays all list variables",
         "mixer      Displays definitions of mixer processors",
         "optimize   Optimizes AFC parameters for example in tst_gha.lst",
         "play       Streams file to audio device [default=input; @=output]",
+        "plot       Plots a float or double array variable",
         "plugin     Displays names of plugin processors",
         "prepare    Initializes state for primary processor",
         "quit       Exits the program",
+        "reset      Clears variables and resets BTMHA to default settings",
         "sndchk     Outputs sound check",
         "start      Initiates processing from input to output",
+        "stream     Displays input / output variables",
         "ver        Reports version numbers of BTMHA software components"
     };
     static int ncmd = sizeof(cmd) / sizeof(char*);
@@ -329,7 +334,7 @@ do_assign(char *line)
 static void
 do_export(char *line)
 {
-    char *fn = skipwhite(line);
+    char *fn = skipwhite(skipalphnum(line));
     if (*fn == '\0') {
         fn = "btmha_export";
     }
@@ -407,6 +412,36 @@ do_prepare(char quiet)
         state->proc = NULL;
     }
     if (state->proc) prepared++;
+}
+
+void
+do_prepare_live(void)
+{
+    char *p;
+    int nr, nc, ni, no;
+    int32_t rc[2];
+
+    if (state[1].cp != state[0].cp) free_null(state[1].cp);
+    if (state[1].data != state[0].data) free_null(state[1].data);
+    memset(&state[1], 0, sizeof(STA));
+
+    p = mha.process;
+    if (p == NULL) {
+        return;
+    }
+    if (process_config(lvl, p, 1)) {
+        return;
+    }
+    process_prepare(&state[1], lvl, &mha, p, rc, msg);
+    *msg = 0;
+    if (state[1].proc == NULL) return;
+    nr = rc[0];
+    nc = rc[1];
+    ni = mha.nich;
+    no = mha.noch;
+    if (nr != ni || nc != no) {
+        state[1].proc = NULL;
+    }
 }
 
 static void
@@ -809,6 +844,8 @@ mha_cleanup(void)
     if (io.ofn) free(io.ofn);
     if (io.iwav) free(io.iwav);
     if (io.owav) free(io.owav);
+    if (io.siz) free(io.siz);
+    if (io.out) free(io.out);
     process_cleanup();
     state_cleanup();
 }

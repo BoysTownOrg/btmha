@@ -28,6 +28,7 @@ static VAR *svl = NULL;
 extern int prepared;
 extern STA state[];
 extern void do_prepare(char quiet);
+extern void do_prepare_live(void);
 
 #if defined(USE_SDL) && !defined(__EMSCRIPTEN__)
 #include <SDL2/SDL_thread.h>
@@ -78,6 +79,7 @@ static int tuning_mode = 0; // 0=normal, 1=crossfading
 static int crossfade_chunk = 0;
 #define MAX_CROSSFADE 10
 static float *temp_buf = NULL;
+static int temp_buf_sz = 0;
 
 static void
 put_aud(I_O *io, STA *st)
@@ -96,34 +98,37 @@ put_aud(I_O *io, STA *st)
                 fcopy(io->owav + ow, io->iwav + iw, cs);
             } else {
                 fcopy(io->owav + ow, io->iwav + iw, ns);
-                fcopy(io->owav + ow, io->iwav, cs - ns);
+                fcopy(io->owav + ow + ns, io->iwav, cs - ns);
             }
         } else if (nd > 0) {
-            if (ns == cs) {
+            if (nd <= ns) {
                 fcopy(io->owav + ow, io->iwav + iw, nd);
-                fzero(io->owav + ow + nd, 2 * cs - nd);
             } else {
-                fcopy(io->owav + ow, io->iwav + iw, nd);
-                fcopy(io->owav + ow + nd, io->iwav + iw, ns - nd);
-                fzero(io->owav + ow + ns, 2 * cs - ns);
-            } 
+                fcopy(io->owav + ow, io->iwav + iw, ns);
+                fcopy(io->owav + ow + ns, io->iwav, nd - ns);
+            }
+            fzero(io->owav + ow + nd, cs - nd);
         } else {
-            fzero(io->owav, 2 * cs);
+            fzero(io->owav + ow, cs);
         }
         io->pseg++;
         
         if (prepared == 0 && tuning_mode == 0) {
-            do_prepare(1);
+            do_prepare_live();
             if (state[1].proc != NULL) {
                 tuning_mode = 1;
                 crossfade_chunk = 0;
-                if (!temp_buf) temp_buf = calloc(cs * 2, sizeof(float));
+                if (!temp_buf || temp_buf_sz < cs) {
+                    free_null(temp_buf);
+                    temp_buf = (float *)calloc(cs * 2, sizeof(float));
+                    temp_buf_sz = temp_buf ? cs * 2 : 0;
+                }
             } else {
                 prepared = 1;
             }
         }
         
-        if (tuning_mode == 0) {
+        if (tuning_mode == 0 || !temp_buf) {
             process_chunk(state[0].cp, io->owav + ow, io->owav + ow, cs);
         } else {
             void (*process_chunk_2)(void **, float *, float *, int) = (void *)state[1].proc;
@@ -139,7 +144,10 @@ put_aud(I_O *io, STA *st)
             
             crossfade_chunk++;
             if (crossfade_chunk >= MAX_CROSSFADE) {
+                if (state[0].cp != state[1].cp) free_null(state[0].cp);
+                if (state[0].data != state[1].data) free_null(state[0].data);
                 state[0] = state[1];
+                memset(&state[1], 0, sizeof(STA));
                 process_chunk = process_chunk_2;
                 tuning_mode = 0;
                 prepared = 1;
@@ -197,12 +205,18 @@ set_spl(float *x, int n, double rms_lev, double spl_ref)
     double xx, rms, smsq, lev;
     int i;
 
+    if (!x || n <= 0 || spl_ref <= 0) {
+        return;
+    }
     smsq = 0;
     for (i = 0; i < n; i++) {
         xx = x[i];
         smsq += xx * xx;
     }
     rms = sqrt(smsq / n);
+    if (rms <= 0) {
+        return;
+    }
     lev = 20 * log10(rms / spl_ref);
     scl = (float) pow(10,(rms_lev - lev) / 20);
     for (i = 0; i < n; i++) {
@@ -289,6 +303,8 @@ init_aud(I_O *io, char *msg)
     }
     ar_dev_name(io->iod, name, 80);
     ar_set_fmt(io->iod, fmt);
+    free_null(io->siz);
+    free_null(io->out);
     io->siz = (int32_t *) calloc(io->mseg, sizeof(int32_t));
     io->out = (void **) calloc(io->mseg * nchn, sizeof(void *));
     for (i = 0; i < io->mseg; i++) {
@@ -322,7 +338,7 @@ stream_prepare(I_O *io, MHA *mha, char *msg)
     io->wait = var_list_i4n(svl, "io_wait");
     io->nich = var_list_i4n(svl, "nich"   );
     io->noch = var_list_i4n(svl, "noch"   );
-    io->nrep = var_list_i4n(svl, "nreps"  );
+    io->nrep = var_list_i4n(svl, "repeat" );
     if (io->nrep < 1) io->nrep = 1;;
     if (io->ifn && strcmp(io->ifn, aud_in) == 0) {
         free_null(io->ifn);
@@ -483,6 +499,8 @@ stream_replace(MHA *mha, VAR *lvl)
 void
 stream_cleanup(void)
 {
+    free_null(temp_buf);
+    temp_buf_sz = 0;
     var_list_cleanup(svl);
 }
 
