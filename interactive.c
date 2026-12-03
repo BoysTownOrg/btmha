@@ -29,8 +29,10 @@
 /*
  * keyboard stuff 
  */
+#ifndef WIN32
 static struct termios kbd_setup;
 static struct termios kbd_reset;
+#endif
 static int    kbd_initted = FALSE;
 static int    kbd_isatty;
 static int    kbd_lastchr;

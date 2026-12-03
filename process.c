@@ -146,13 +146,6 @@ prepare_mixer(STA *st, VAR *lvl, MHA *mha, char *p, int *rc)
     int32_t ptsiz, arsiz, size[4], *i4a;
     void **cp;
 
-    printf("prepare_mixer: searching for %s\n", p);
-    for(int k=0; k<MAX_VAR; k++) {
-        if (lvl[k].name) {
-            printf("lvl[%d].name = %s\n", k, lvl[k].name);
-        }
-    }
-
     st->type  = STYP_MIX; // state type is "mixer"
     st->proc = NULL;
     ii = var_list_index(lvl, p);
