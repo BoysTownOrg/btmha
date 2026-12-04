@@ -850,6 +850,23 @@ mha_cleanup(void)
     state_cleanup();
 }
 
+const float *
+mha_get_input_buf(int *n, double *sr)
+{
+    if (n) *n = io.nwav;
+    if (sr) *sr = io.rate;
+    return io.iwav;
+}
+
+const float *
+mha_get_output_buf(int *n, int *noch, double *sr)
+{
+    if (n) *n = io.nwav;
+    if (noch) *noch = io.noch;
+    if (sr) *sr = io.rate;
+    return io.owav;
+}
+
 //===========================================================
 
 static void 

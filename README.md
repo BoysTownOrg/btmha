@@ -74,11 +74,17 @@ cd btmha
   ```sh
   make -f makefile.arm
   ```
-- **WebAssembly Web App (Emscripten):**
+- **WebAssembly Web App (zero-install, recommended — live at `http://audres.org/btmha/`):**
+  ```sh
+  source ~/emsdk/emsdk_env.sh
+  make -C wasm all
+  make -C wasm test
+  ```
+  Produces a lightweight (~150 KB `.wasm`) modular WebAssembly app (`wasm/index.html`, `wasm/app.js`, `wasm/btmha.js`, `wasm/btmha.wasm`) with zero SDL2/Asyncify overhead, synchronized A/B WebAudio playback, presets, `.lst` script editor, interactive CLI, and C/firmware export. Deploy to `audres.org/btmha` with `FTP_CREDS='user:pass' make -C wasm deploy` (or set `FTP_CREDS` in `wasm/.env`).
+- **Legacy SDL2/Emscripten WebAssembly build:**
   ```sh
   make -f makefile.wasm
   ```
-  To deploy via FTP (`make -f makefile.wasm deploy`), create a local `.env` file (gitignored) containing `FTP_URL=ftp://user:pass@host/path`.
 - **Python C-Extension (`btmha` module):**
   ```sh
   make -f makefile.mac libbtmha.a   # or makefile.lnx

@@ -20,6 +20,8 @@ lib_Debug/
 *.VC.db
 
 # WASM build outputs
+wasm/obj/
+wasm/carrots.wav
 btmha.html
 btmha.js
 btmha.wasm

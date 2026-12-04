@@ -118,8 +118,8 @@ static void
 emit_afc_setup(VAR *pvl, FILE *fc, int idx)
 {
     int afc_manage = 1;
-    if (var_list_index(pvl, "afc_manage") >= 0) {
-        afc_manage = var_list_i4n(pvl, "afc_manage");
+    if (var_list_index(pvl, "afc") >= 0) {
+        afc_manage = var_list_i4n(pvl, "afc");
     }
     fprintf(fc, "    CHA_AFC afc_%d = {0};\n", idx);
     export_f8n_prop(pvl, fc, "afc", idx, "rho", "afc_rho");
@@ -233,7 +233,7 @@ generate_plugin(VAR *lvl, char *p, int pn, FILE *fc, FILE *fh)
 
     } else if (strcmp(name, "gha") == 0) {
         int nc = get_cross_freq_nchan(pvl, 8);
-        int fir_filter = (var_list_index(pvl, "fir_filter") >= 0) ? var_list_i4n(pvl, "fir_filter") : 0;
+        int fir_filter = (var_list_index(pvl, "fir") >= 0) ? var_list_i4n(pvl, "fir") : 0;
         emit_dsl_wdrc_setup(pvl, fc, cp_index, sr, nc);
         emit_afc_setup(pvl, fc, cp_index);
         if (fir_filter) {
@@ -370,7 +370,7 @@ generate_plugin_process(VAR *lvl, char *p, int pn, FILE *fc)
         fprintf(fc, "    xx = yy;\n");
         fprintf(fc, "    cha_afc_output(cp_%d, yy, cs);\n", cp_index);
     } else if (strcmp(name, "gha") == 0) {
-        int fir_filter = (var_list_index(pvl, "fir_filter") >= 0) ? var_list_i4n(pvl, "fir_filter") : 0;
+        int fir_filter = (var_list_index(pvl, "fir") >= 0) ? var_list_i4n(pvl, "fir") : 0;
         fprintf(fc, "    {\n");
         fprintf(fc, "        float *z_%d = (float *)cp_%d[_cc];\n", cp_index, cp_index);
         fprintf(fc, "        cha_afc_input(cp_%d, xx, xx, cs);\n", cp_index);

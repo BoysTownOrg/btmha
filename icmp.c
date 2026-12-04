@@ -123,6 +123,7 @@ configure(void *v, int *nv)
     // specify configurable parameters
     var_list_init(v);
     put_list_i4a("nchan"        ,   nchan,      2,        0); // read only
+    put_list_f8n("icmp_gn"      , &icmp.gn);
     put_list_f8a("cross_freq"   , &cls.fc, cls.nc, CLS_MXCH);
     icf = npv - 1; // index to cross_freq
     var_list_return(nv);

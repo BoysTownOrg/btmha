@@ -1,0 +1,909 @@
+(() => {
+  "use strict";
+
+  const BASE_DSL_TKGAIN = [-13.5942, -16.5909, -3.7978, 6.6176, 11.3050, 23.7183, 35.8586, 37.3885];
+
+  // DOM elements
+  const statusBadge = document.getElementById("statusBadge");
+  const statusText = document.getElementById("statusText");
+  const btnClear = document.getElementById("btnClear");
+  const btnProc = document.getElementById("btnProc");
+  const procModeTitle = document.getElementById("procModeTitle");
+  const procModeSub = document.getElementById("procModeSub");
+  const btnPlay = document.getElementById("btnPlay");
+  const btnRestart = document.getElementById("btnRestart");
+  const chkLevelMatch = document.getElementById("chkLevelMatch");
+  const chkLoop = document.getElementById("chkLoop");
+  const timeReadout = document.getElementById("timeReadout");
+  const clipLabel = document.getElementById("clipLabel");
+  const canvas = document.getElementById("waveform");
+  const ctx2d = canvas.getContext("2d");
+
+  const presetButtons = Array.from(document.querySelectorAll("#presetBar .preset-btn"));
+  const rngSpl = document.getElementById("rngSpl");
+  const valSpl = document.getElementById("valSpl");
+  const selChunk = document.getElementById("selChunk");
+  const rngGainOffset = document.getElementById("rngGainOffset");
+  const valGainOffset = document.getElementById("valGainOffset");
+  const selAfc = document.getElementById("selAfc");
+  const rngAttack = document.getElementById("rngAttack");
+  const valAttack = document.getElementById("valAttack");
+  const rngRelease = document.getElementById("rngRelease");
+  const valRelease = document.getElementById("valRelease");
+  const rngIcmpGain = document.getElementById("rngIcmpGain");
+  const valIcmpGain = document.getElementById("valIcmpGain");
+  const ghaControls = Array.from(document.querySelectorAll(".gha-only"));
+  const icmpControls = Array.from(document.querySelectorAll(".icmp-only"));
+
+  const metVersion = document.getElementById("metVersion");
+  const metProc = document.getElementById("metProc");
+  const metGain = document.getElementById("metGain");
+  const metDr = document.getElementById("metDr");
+  const metFwsnr = document.getElementById("metFwsnr");
+  const metSpeed = document.getElementById("metSpeed");
+
+  const wavInput = document.getElementById("wavInput");
+  const btnUploadWav = document.getElementById("btnUploadWav");
+  const btnCarrots = document.getElementById("btnCarrots");
+  const btnTone = document.getElementById("btnTone");
+  const btnDownloadWav = document.getElementById("btnDownloadWav");
+  const btnExportVars = document.getElementById("btnExportVars");
+  const btnExportFw = document.getElementById("btnExportFw");
+
+  const lstInput = document.getElementById("lstInput");
+  const btnUploadLst = document.getElementById("btnUploadLst");
+  const btnDownloadLst = document.getElementById("btnDownloadLst");
+  const btnRunScript = document.getElementById("btnRunScript");
+  const scriptEditor = document.getElementById("scriptEditor");
+  const cliOutput = document.getElementById("cliOutput");
+  const cliInput = document.getElementById("cliInput");
+  const btnClearConsole = document.getElementById("btnClearConsole");
+
+  // Application state
+  let wasmModule = null;
+  let audioCtx = null;
+  let sampleRate = 24000;
+  let clearSamples = null;
+  let procRawSamples = null;
+  let clearPlayBuffer = null;
+  let procPlayBuffer = null;
+  let currentFileName = "carrots.wav";
+  let carrotsCache = null;
+  let activePreset = "gha_iir";
+
+  // Synchronized A/B playback state
+  let mode = "clear"; // "clear" | "proc"
+  let isPlaying = false;
+  let playbackOffset = 0;
+  let playbackStartCtxTime = 0;
+  let srcClear = null;
+  let srcProc = null;
+  let gainClear = null;
+  let gainProc = null;
+  let rafId = null;
+  let reprocessTimer = null;
+
+  let envClear = null;
+  let envProc = null;
+  const cliHistory = [];
+  let cliHistoryIdx = -1;
+
+  function setStatus(kind, msg) {
+    statusBadge.className = `badge ${kind}`;
+    statusText.textContent = msg;
+  }
+
+  function appendConsole(text) {
+    if (!text) return;
+    cliOutput.textContent += text + "\n";
+    cliOutput.scrollTop = cliOutput.scrollHeight;
+  }
+
+  function formatTime(sec) {
+    const s = Math.max(0, sec);
+    const m = Math.floor(s / 60);
+    const r = s - m * 60;
+    return `${m}:${r < 10 ? "0" : ""}${r.toFixed(1)}`;
+  }
+
+  function computeRms(arr) {
+    let sum = 0;
+    for (let i = 0; i < arr.length; i++) sum += arr[i] * arr[i];
+    return Math.sqrt(sum / Math.max(arr.length, 1));
+  }
+
+  function computePeak(arr) {
+    let pk = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const a = Math.abs(arr[i]);
+      if (a > pk) pk = a;
+    }
+    return pk;
+  }
+
+  function frameDynamicRangeDb(arr, sr) {
+    const win = Math.max(1, Math.round(sr * 0.02));
+    const levels = [];
+    for (let i = 0; i + win <= arr.length; i += win) {
+      let sum = 0;
+      for (let j = 0; j < win; j++) sum += arr[i + j] * arr[i + j];
+      levels.push(10 * Math.log10(Math.max(sum / win, 1e-20)));
+    }
+    if (levels.length < 5) return 0;
+    levels.sort((a, b) => a - b);
+    const maxL = levels[levels.length - 1];
+    const active = levels.filter((v) => v > maxL - 40);
+    if (active.length < 5) return 0;
+    const p20 = active[Math.floor(active.length * 0.2)];
+    const p95 = active[Math.floor(active.length * 0.95)];
+    return p95 - p20;
+  }
+
+  function parseWavArrayBuffer(arrayBuffer) {
+    const view = new DataView(arrayBuffer);
+    if (view.byteLength < 44) throw new Error("WAV file too small");
+    const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+    const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+    if (riff !== "RIFF" || wave !== "WAVE") {
+      throw new Error("Unsupported file format (expected PCM WAV)");
+    }
+
+    let audioFormat = 1;
+    let numChannels = 1;
+    let sr = 24000;
+    let bitsPerSample = 16;
+    let dataOffset = -1;
+    let dataSize = 0;
+
+    let offset = 12;
+    while (offset + 8 <= view.byteLength) {
+      const id = String.fromCharCode(
+        view.getUint8(offset), view.getUint8(offset + 1),
+        view.getUint8(offset + 2), view.getUint8(offset + 3)
+      );
+      const size = view.getUint32(offset + 4, true);
+      if (id === "fmt ") {
+        audioFormat = view.getUint16(offset + 8, true);
+        numChannels = view.getUint16(offset + 10, true);
+        sr = view.getUint32(offset + 12, true);
+        bitsPerSample = view.getUint16(offset + 22, true);
+      } else if (id === "data") {
+        dataOffset = offset + 8;
+        dataSize = Math.min(size, view.byteLength - dataOffset);
+        break;
+      }
+      offset += 8 + size + (size % 2);
+    }
+
+    if (dataOffset < 0) throw new Error("WAV data chunk not found");
+    const bytesPerSample = bitsPerSample / 8;
+    const numFrames = Math.floor(dataSize / (bytesPerSample * numChannels));
+    const out = new Float32Array(numFrames);
+
+    for (let i = 0; i < numFrames; i++) {
+      let sum = 0;
+      for (let ch = 0; ch < numChannels; ch++) {
+        const pos = dataOffset + (i * numChannels + ch) * bytesPerSample;
+        if (audioFormat === 3 && bitsPerSample === 32) {
+          sum += view.getFloat32(pos, true);
+        } else if (audioFormat === 1 && bitsPerSample === 16) {
+          sum += view.getInt16(pos, true) / 32768.0;
+        } else if (audioFormat === 1 && bitsPerSample === 24) {
+          let val = view.getUint8(pos) | (view.getUint8(pos + 1) << 8) | (view.getUint8(pos + 2) << 16);
+          if (val & 0x800000) val |= ~0xffffff;
+          sum += val / 8388608.0;
+        } else if (audioFormat === 1 && bitsPerSample === 32) {
+          sum += view.getInt32(pos, true) / 2147483648.0;
+        } else {
+          throw new Error(`Unsupported WAV encoding (format=${audioFormat}, bits=${bitsPerSample})`);
+        }
+      }
+      out[i] = sum / numChannels;
+    }
+
+    return { sampleRate: sr, samples: out };
+  }
+
+  function encodeWav16(samples, sr) {
+    const n = samples.length;
+    const buffer = new ArrayBuffer(44 + n * 2);
+    const view = new DataView(buffer);
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + n * 2, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sr, true);
+    view.setUint32(28, sr * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, "data");
+    view.setUint32(40, n * 2, true);
+
+    for (let i = 0; i < n; i++) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(44 + i * 2, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
+    }
+    return new Blob([buffer], { type: "audio/wav" });
+  }
+
+  function triggerDownloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 100);
+  }
+
+  function buildPresetScript(preset) {
+    const spl = Number(rngSpl.value);
+    const chunk = Number(selChunk.value);
+    const gainOff = Number(rngGainOffset.value);
+    const afc = Number(selAfc.value);
+    const atk = Number(rngAttack.value);
+    const rel = Number(rngRelease.value);
+    const icmpGn = Number(rngIcmpGain.value);
+
+    const shiftedGain = BASE_DSL_TKGAIN.map((g) => (g + gainOff).toFixed(2)).join(" ");
+
+    if (preset === "gha_iir") {
+      return [
+        "# Generic Hearing Aid (IIR filterbank + 8-band WDRC + AFC)",
+        `rms_lev     = ${spl}`,
+        `chunk       = ${chunk}`,
+        "process     = plugin",
+        "plugin      = gha",
+        "fir         = 0",
+        `afc         = ${afc}`,
+        `dsl_attack  = ${atk}`,
+        `dsl_release = ${rel}`,
+        `dsl_tkgain  = [${shiftedGain}]`,
+      ].join("\n");
+    }
+    if (preset === "gha_fir") {
+      return [
+        "# Generic Hearing Aid (FIR filterbank + 8-band WDRC)",
+        `rms_lev     = ${spl}`,
+        `chunk       = ${chunk}`,
+        "process     = plugin",
+        "plugin      = gha",
+        "fir         = 1",
+        `afc         = ${afc}`,
+        `dsl_attack  = ${atk}`,
+        `dsl_release = ${rel}`,
+        `dsl_tkgain  = [${shiftedGain}]`,
+      ].join("\n");
+    }
+    if (preset === "icmp_chain") {
+      return [
+        "# Instantaneous Compression Chain (Complex IIR Gammatone + ICMP)",
+        `rms_lev     = ${spl}`,
+        `chunk       = ${chunk}`,
+        "process     = chain",
+        "chain       = [p0.0 p1.0 p0.1]",
+        "plugin0     = ciirfb",
+        "plugin1     = icmp",
+        `icmp_gn     = ${icmpGn}`,
+      ].join("\n");
+    }
+    return [
+      "# Passthrough Mixer (Unity gain reference)",
+      `rms_lev     = ${spl}`,
+      `chunk       = ${chunk}`,
+      "process     = mixer",
+      "mixer       = 1",
+    ].join("\n");
+  }
+
+  function updatePresetUI(preset) {
+    activePreset = preset;
+    presetButtons.forEach((b) => b.classList.toggle("active", b.dataset.preset === preset));
+    const isGha = preset === "gha_iir" || preset === "gha_fir";
+    const isIcmp = preset === "icmp_chain";
+    ghaControls.forEach((el) => el.classList.toggle("hidden", !isGha));
+    icmpControls.forEach((el) => el.classList.toggle("hidden", !isIcmp));
+
+    if (preset === "gha_iir") {
+      procModeTitle.textContent = "GHA (IIR + WDRC + AFC)";
+      procModeSub.textContent = "8-band IIR filterbank, DSL WDRC, and adaptive feedback cancellation";
+      metProc.textContent = "gha (IIR)";
+    } else if (preset === "gha_fir") {
+      procModeTitle.textContent = "GHA (FIR + WDRC)";
+      procModeSub.textContent = "8-band linear-phase FIR filterbank + DSL WDRC";
+      metProc.textContent = "gha (FIR)";
+    } else if (preset === "icmp_chain") {
+      procModeTitle.textContent = "ICMP Chain (ciirfb + icmp)";
+      procModeSub.textContent = "Multi-stage chain: [p0.0 p1.0 p0.1] complex gammatone + ICMP";
+      metProc.textContent = "ciirfb + icmp";
+    } else if (preset === "mixer") {
+      procModeTitle.textContent = "Passthrough Mixer";
+      procModeSub.textContent = "Unity-gain reference mixer (mixer = 1)";
+      metProc.textContent = "mixer";
+    } else {
+      procModeTitle.textContent = "Custom BTMHA Script";
+      procModeSub.textContent = "User-edited .lst script running in BTMHA";
+      metProc.textContent = "custom .lst";
+    }
+  }
+
+  function syncSliderLabels() {
+    valSpl.textContent = `${rngSpl.value} dB SPL`;
+    const g = Number(rngGainOffset.value);
+    valGainOffset.textContent = `${g >= 0 ? "+" : ""}${g} dB`;
+    valAttack.textContent = `${rngAttack.value} ms`;
+    valRelease.textContent = `${rngRelease.value} ms`;
+    valIcmpGain.textContent = `${rngIcmpGain.value} dB`;
+  }
+
+  function ensureAudioCtx() {
+    if (!audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioCtx();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  function getScaledPlaybackArrays() {
+    const clear = new Float32Array(clearSamples.length);
+    const proc = new Float32Array(procRawSamples.length);
+
+    if (chkLevelMatch.checked) {
+      const rmsClear = computeRms(clearSamples);
+      const rmsProc = computeRms(procRawSamples);
+      const matchScale = rmsProc > 1e-12 ? rmsClear / rmsProc : 1.0;
+      const maxPeak = Math.max(computePeak(clearSamples), computePeak(procRawSamples) * matchScale);
+      const headroom = maxPeak > 0.95 ? 0.95 / maxPeak : 1.0;
+      for (let i = 0; i < clear.length; i++) {
+        clear[i] = clearSamples[i] * headroom;
+        proc[i] = procRawSamples[i] * matchScale * headroom;
+      }
+    } else {
+      const maxPeak = Math.max(computePeak(clearSamples), computePeak(procRawSamples));
+      const headroom = maxPeak > 0.95 ? 0.95 / maxPeak : 1.0;
+      for (let i = 0; i < clear.length; i++) {
+        clear[i] = clearSamples[i] * headroom;
+        proc[i] = procRawSamples[i] * headroom;
+      }
+    }
+    return { clear, proc };
+  }
+
+  function buildEnvelopes(clearArr, procArr) {
+    const bins = canvas.width;
+    const step = clearArr.length / bins;
+    const eC = new Float32Array(bins);
+    const eP = new Float32Array(bins);
+    let maxVal = 1e-6;
+
+    for (let b = 0; b < bins; b++) {
+      const s0 = Math.floor(b * step);
+      const s1 = Math.min(clearArr.length, Math.floor((b + 1) * step));
+      let pC = 0;
+      let pP = 0;
+      for (let i = s0; i < s1; i++) {
+        const aC = Math.abs(clearArr[i]);
+        const aP = Math.abs(procArr[i]);
+        if (aC > pC) pC = aC;
+        if (aP > pP) pP = aP;
+      }
+      eC[b] = pC;
+      eP[b] = pP;
+      if (pC > maxVal) maxVal = pC;
+      if (pP > maxVal) maxVal = pP;
+    }
+
+    for (let b = 0; b < bins; b++) {
+      eC[b] /= maxVal;
+      eP[b] /= maxVal;
+    }
+    envClear = eC;
+    envProc = eP;
+  }
+
+  function getDuration() {
+    return clearSamples ? clearSamples.length / sampleRate : 0;
+  }
+
+  function getCurrentTime() {
+    if (!isPlaying || !audioCtx) return playbackOffset;
+    const dur = getDuration();
+    if (dur <= 0) return 0;
+    const elapsed = audioCtx.currentTime - playbackStartCtxTime;
+    const t = playbackOffset + elapsed;
+    return chkLoop.checked ? t % dur : Math.min(t, dur);
+  }
+
+  function drawWaveform() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const mid = h / 2;
+    ctx2d.fillStyle = "#0f172a";
+    ctx2d.fillRect(0, 0, w, h);
+
+    ctx2d.strokeStyle = "rgba(148, 163, 184, 0.2)";
+    ctx2d.lineWidth = 1;
+    ctx2d.beginPath();
+    ctx2d.moveTo(0, mid);
+    ctx2d.lineTo(w, mid);
+    ctx2d.stroke();
+
+    if (envClear && envProc) {
+      const amp = h * 0.44;
+      const drawEnv = (env, color) => {
+        ctx2d.fillStyle = color;
+        for (let x = 0; x < w; x++) {
+          const v = env[x] * amp;
+          if (v > 0.5) ctx2d.fillRect(x, mid - v, 1, v * 2);
+        }
+      };
+      if (mode === "clear") {
+        drawEnv(envProc, "rgba(45, 212, 191, 0.28)");
+        drawEnv(envClear, "rgba(96, 165, 250, 0.88)");
+      } else {
+        drawEnv(envClear, "rgba(96, 165, 250, 0.28)");
+        drawEnv(envProc, "rgba(45, 212, 191, 0.90)");
+      }
+    }
+
+    const dur = getDuration();
+    if (dur > 0) {
+      const px = Math.max(0, Math.min(w - 1, (getCurrentTime() / dur) * w));
+      ctx2d.strokeStyle = "#f87171";
+      ctx2d.lineWidth = 2;
+      ctx2d.beginPath();
+      ctx2d.moveTo(px, 0);
+      ctx2d.lineTo(px, h);
+      ctx2d.stroke();
+    }
+  }
+
+  function updateTimeDisplay() {
+    timeReadout.textContent = `${formatTime(getCurrentTime())} / ${formatTime(getDuration())}`;
+  }
+
+  function stopSourcesOnly() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (srcClear) {
+      srcClear.onended = null;
+      try { srcClear.stop(); } catch (_) {}
+      srcClear.disconnect();
+      srcClear = null;
+    }
+    if (srcProc) {
+      srcProc.onended = null;
+      try { srcProc.stop(); } catch (_) {}
+      srcProc.disconnect();
+      srcProc = null;
+    }
+    if (gainClear) { gainClear.disconnect(); gainClear = null; }
+    if (gainProc) { gainProc.disconnect(); gainProc = null; }
+  }
+
+  function pausePlayback() {
+    if (!isPlaying) return;
+    playbackOffset = getCurrentTime();
+    stopSourcesOnly();
+    isPlaying = false;
+    btnPlay.textContent = "Play";
+    drawWaveform();
+    updateTimeDisplay();
+  }
+
+  function startPlayback(offsetSec = playbackOffset) {
+    if (!clearSamples || !procRawSamples) return;
+    const ctx = ensureAudioCtx();
+    if (!clearPlayBuffer || !procPlayBuffer) {
+      const { clear, proc } = getScaledPlaybackArrays();
+      clearPlayBuffer = ctx.createBuffer(1, clear.length, sampleRate);
+      clearPlayBuffer.copyToChannel(clear, 0);
+      procPlayBuffer = ctx.createBuffer(1, proc.length, sampleRate);
+      procPlayBuffer.copyToChannel(proc, 0);
+    }
+
+    stopSourcesOnly();
+    const dur = getDuration();
+    const startOff = dur > 0 ? Math.max(0, offsetSec % dur) : 0;
+
+    srcClear = ctx.createBufferSource();
+    srcProc = ctx.createBufferSource();
+    srcClear.buffer = clearPlayBuffer;
+    srcProc.buffer = procPlayBuffer;
+    srcClear.loop = chkLoop.checked;
+    srcProc.loop = chkLoop.checked;
+
+    gainClear = ctx.createGain();
+    gainProc = ctx.createGain();
+    gainClear.gain.value = mode === "clear" ? 1.0 : 0.0;
+    gainProc.gain.value = mode === "proc" ? 1.0 : 0.0;
+
+    srcClear.connect(gainClear).connect(ctx.destination);
+    srcProc.connect(gainProc).connect(ctx.destination);
+
+    const now = ctx.currentTime + 0.015;
+    srcClear.start(now, startOff);
+    srcProc.start(now, startOff);
+
+    playbackOffset = startOff;
+    playbackStartCtxTime = now;
+    isPlaying = true;
+    btnPlay.textContent = "Pause";
+
+    srcClear.onended = () => {
+      if (isPlaying && !chkLoop.checked) {
+        isPlaying = false;
+        playbackOffset = 0;
+        stopSourcesOnly();
+        btnPlay.textContent = "Play";
+        drawWaveform();
+        updateTimeDisplay();
+      }
+    };
+
+    const tick = () => {
+      if (!isPlaying) return;
+      drawWaveform();
+      updateTimeDisplay();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    btnClear.classList.toggle("active-clear", mode === "clear");
+    btnProc.classList.toggle("active-proc", mode === "proc");
+    if (isPlaying && audioCtx && gainClear && gainProc) {
+      const now = audioCtx.currentTime;
+      const ramp = 0.025;
+      gainClear.gain.cancelScheduledValues(now);
+      gainProc.gain.cancelScheduledValues(now);
+      gainClear.gain.setValueAtTime(gainClear.gain.value, now);
+      gainProc.gain.setValueAtTime(gainProc.gain.value, now);
+      gainClear.gain.linearRampToValueAtTime(mode === "clear" ? 1.0 : 0.0, now + ramp);
+      gainProc.gain.linearRampToValueAtTime(mode === "proc" ? 1.0 : 0.0, now + ramp);
+    }
+    drawWaveform();
+  }
+
+  function rebuildAudioBuffers(preservePlayback = true) {
+    if (!clearSamples || !procRawSamples) return;
+    const wasPlaying = isPlaying;
+    const savedOffset = getCurrentTime();
+    if (wasPlaying) stopSourcesOnly();
+
+    const { clear, proc } = getScaledPlaybackArrays();
+    buildEnvelopes(clear, proc);
+
+    if (audioCtx) {
+      clearPlayBuffer = audioCtx.createBuffer(1, clear.length, sampleRate);
+      clearPlayBuffer.copyToChannel(clear, 0);
+      procPlayBuffer = audioCtx.createBuffer(1, proc.length, sampleRate);
+      procPlayBuffer.copyToChannel(proc, 0);
+    } else {
+      clearPlayBuffer = null;
+      procPlayBuffer = null;
+    }
+
+    drawWaveform();
+    updateTimeDisplay();
+    if (preservePlayback && wasPlaying) {
+      startPlayback(savedOffset);
+    }
+  }
+
+  function runBtmhaScript(scriptText) {
+    if (!wasmModule || !clearSamples) return;
+    setStatus("working", "Processing in BTMHA Wasm...");
+    const n = clearSamples.length;
+    const inPtr = wasmModule._malloc(n * 4);
+    const outPtr = wasmModule._malloc(n * 4);
+
+    try {
+      wasmModule.HEAPF32.set(clearSamples, inPtr >> 2);
+      const t0 = performance.now();
+      const count = wasmModule.ccall(
+        "wasm_process_buffer",
+        "number",
+        ["number", "number", "number", "number", "string"],
+        [inPtr, outPtr, n, sampleRate, scriptText]
+      );
+      const elapsedMs = performance.now() - t0;
+
+      if (count <= 0) {
+        throw new Error(`BTMHA script failed (code ${count}) — check CLI console output.`);
+      }
+
+      const out = new Float32Array(n);
+      out.set(wasmModule.HEAPF32.subarray(outPtr >> 2, (outPtr >> 2) + n));
+
+      // Compute delay-aligned fwSNR inside Wasm
+      const fwsnr = wasmModule._wasm_calc_fwsnr(inPtr, outPtr, n, sampleRate);
+
+      procRawSamples = out;
+      const rmsIn = computeRms(clearSamples);
+      const rmsOut = computeRms(procRawSamples);
+      const gainDb = 20 * Math.log10(Math.max(rmsOut, 1e-20) / Math.max(rmsIn, 1e-20));
+      const drIn = frameDynamicRangeDb(clearSamples, sampleRate);
+      const drOut = frameDynamicRangeDb(procRawSamples, sampleRate);
+      const speedRt = (n / sampleRate) / Math.max(elapsedMs / 1000, 1e-6);
+
+      metGain.textContent = `${gainDb >= 0 ? "+" : ""}${gainDb.toFixed(1)} dB`;
+      metDr.textContent = `${drIn.toFixed(1)} \u2192 ${drOut.toFixed(1)} dB`;
+      metFwsnr.textContent = Number.isFinite(fwsnr) ? `${fwsnr.toFixed(1)} dB` : "—";
+      metSpeed.textContent = `${speedRt.toFixed(1)}x RT`;
+
+      rebuildAudioBuffers(true);
+      setStatus("ready", "Ready");
+    } catch (err) {
+      appendConsole(`ERROR: ${err.message}`);
+      setStatus("error", "Script error");
+    } finally {
+      wasmModule._free(inPtr);
+      wasmModule._free(outPtr);
+    }
+  }
+
+  function schedulePresetReprocess() {
+    syncSliderLabels();
+    if (activePreset !== "custom") {
+      scriptEditor.value = buildPresetScript(activePreset);
+    }
+    clearTimeout(reprocessTimer);
+    reprocessTimer = setTimeout(() => {
+      runBtmhaScript(scriptEditor.value);
+    }, 60);
+  }
+
+  function runCliCommand(cmd) {
+    if (!wasmModule) return;
+    const trimmed = cmd.trim();
+    if (!trimmed) return;
+    appendConsole(`>> ${trimmed}`);
+    if (cliHistory[cliHistory.length - 1] !== trimmed) {
+      cliHistory.push(trimmed);
+    }
+    cliHistoryIdx = -1;
+    wasmModule.ccall("wasm_exec", "number", ["string"], [trimmed]);
+  }
+
+  function exportMemfsPair(cmd, basePath, downloadBase) {
+    if (!wasmModule) return;
+    appendConsole(`>> ${cmd} ${downloadBase}`);
+    wasmModule.ccall("wasm_exec", "number", ["string"], [`${cmd} ${basePath}`]);
+    try {
+      const cBytes = wasmModule.FS.readFile(`${basePath}.c`);
+      const hBytes = wasmModule.FS.readFile(`${basePath}.h`);
+      triggerDownloadBlob(new Blob([cBytes], { type: "text/plain" }), `${downloadBase}.c`);
+      setTimeout(() => {
+        triggerDownloadBlob(new Blob([hBytes], { type: "text/plain" }), `${downloadBase}.h`);
+      }, 150);
+    } catch (err) {
+      appendConsole(`Export error: ${err.message}`);
+    }
+  }
+
+  function setInputSignal(samples, sr, label) {
+    pausePlayback();
+    clearSamples = samples;
+    sampleRate = sr;
+    playbackOffset = 0;
+    currentFileName = label;
+    clipLabel.textContent = `Input: ${label} (${(samples.length / sr).toFixed(1)}s @ ${sr} Hz)`;
+    runBtmhaScript(scriptEditor.value);
+  }
+
+  function enableControls() {
+    [
+      btnClear, btnProc, btnPlay, btnRestart,
+      btnUploadWav, btnCarrots, btnTone,
+      btnDownloadWav, btnExportVars, btnExportFw,
+      btnUploadLst, btnDownloadLst, btnRunScript, cliInput
+    ].forEach((el) => { el.disabled = false; });
+  }
+
+  // Event bindings
+  btnClear.addEventListener("click", () => setMode("clear"));
+  btnProc.addEventListener("click", () => setMode("proc"));
+  btnPlay.addEventListener("click", () => (isPlaying ? pausePlayback() : startPlayback()));
+  btnRestart.addEventListener("click", () => {
+    playbackOffset = 0;
+    if (isPlaying) startPlayback(0);
+    else { drawWaveform(); updateTimeDisplay(); }
+  });
+  chkLevelMatch.addEventListener("change", () => rebuildAudioBuffers(true));
+  chkLoop.addEventListener("change", () => {
+    if (srcClear) srcClear.loop = chkLoop.checked;
+    if (srcProc) srcProc.loop = chkLoop.checked;
+  });
+
+  canvas.addEventListener("click", (ev) => {
+    const dur = getDuration();
+    if (dur <= 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const target = frac * dur;
+    if (isPlaying) startPlayback(target);
+    else { playbackOffset = target; drawWaveform(); updateTimeDisplay(); }
+  });
+
+  presetButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      updatePresetUI(btn.dataset.preset);
+      scriptEditor.value = buildPresetScript(btn.dataset.preset);
+      runBtmhaScript(scriptEditor.value);
+    });
+  });
+
+  [rngSpl, selChunk, rngGainOffset, selAfc, rngAttack, rngRelease, rngIcmpGain].forEach((el) => {
+    el.addEventListener("input", schedulePresetReprocess);
+    el.addEventListener("change", schedulePresetReprocess);
+  });
+
+  btnRunScript.addEventListener("click", () => {
+    updatePresetUI("custom");
+    runBtmhaScript(scriptEditor.value);
+  });
+
+  btnUploadWav.addEventListener("click", () => wavInput.click());
+  wavInput.addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseWavArrayBuffer(buf);
+      setInputSignal(parsed.samples, parsed.sampleRate, file.name);
+    } catch (err) {
+      appendConsole(`WAV load error: ${err.message}`);
+      setStatus("error", "WAV load failed");
+    } finally {
+      wavInput.value = "";
+    }
+  });
+
+  btnCarrots.addEventListener("click", () => {
+    if (carrotsCache) {
+      setInputSignal(carrotsCache.samples, carrotsCache.sampleRate, "carrots.wav");
+    }
+  });
+
+  btnTone.addEventListener("click", () => {
+    const sr = 24000;
+    const n = sr * 2;
+    const tone = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const env = 0.25 + 0.75 * 0.5 * (1 - Math.cos((2 * Math.PI * 1.5 * i) / sr));
+      tone[i] = 0.35 * env * Math.sin((2 * Math.PI * 1000 * i) / sr);
+    }
+    setInputSignal(tone, sr, "1kHz modulated tone");
+  });
+
+  btnDownloadWav.addEventListener("click", () => {
+    if (!procRawSamples) return;
+    const { proc } = getScaledPlaybackArrays();
+    const blob = encodeWav16(proc, sampleRate);
+    const stem = currentFileName.replace(/\.[^.]+$/, "");
+    triggerDownloadBlob(blob, `${stem}_btmha.wav`);
+  });
+
+  btnExportVars.addEventListener("click", () => {
+    exportMemfsPair("export", "/_btmha_vars", "btmha_vars");
+  });
+
+  btnExportFw.addEventListener("click", () => {
+    exportMemfsPair("export_fw", "/_btmha_fw", "btmha_firmware");
+  });
+
+  btnUploadLst.addEventListener("click", () => lstInput.click());
+  lstInput.addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      scriptEditor.value = text;
+      updatePresetUI("custom");
+      runBtmhaScript(text);
+    } finally {
+      lstInput.value = "";
+    }
+  });
+
+  btnDownloadLst.addEventListener("click", () => {
+    const blob = new Blob([scriptEditor.value + "\n"], { type: "text/plain" });
+    triggerDownloadBlob(blob, `btmha_${activePreset}.lst`);
+  });
+
+  btnClearConsole.addEventListener("click", () => {
+    cliOutput.textContent = "";
+  });
+
+  cliInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      const cmd = cliInput.value;
+      cliInput.value = "";
+      runCliCommand(cmd);
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      if (cliHistoryIdx < cliHistory.length - 1) {
+        cliHistoryIdx++;
+        cliInput.value = cliHistory[cliHistory.length - 1 - cliHistoryIdx];
+      }
+    } else if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      if (cliHistoryIdx > 0) {
+        cliHistoryIdx--;
+        cliInput.value = cliHistory[cliHistory.length - 1 - cliHistoryIdx];
+      } else {
+        cliHistoryIdx = -1;
+        cliInput.value = "";
+      }
+    }
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    const tag = ev.target && ev.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (ev.key === "a" || ev.key === "A") setMode("clear");
+    else if (ev.key === "b" || ev.key === "B") setMode("proc");
+    else if (ev.key === " ") {
+      ev.preventDefault();
+      if (isPlaying) pausePlayback();
+      else startPlayback();
+    }
+  });
+
+  async function init() {
+    syncSliderLabels();
+    updatePresetUI("gha_iir");
+    scriptEditor.value = buildPresetScript("gha_iir");
+
+    try {
+      setStatus("working", "Loading Wasm & audio...");
+      const [mod, wavResp] = await Promise.all([
+        window.createBtmha({
+          print: (txt) => appendConsole(txt),
+          printErr: (txt) => appendConsole(txt),
+        }),
+        fetch("carrots.wav"),
+      ]);
+      if (!wavResp.ok) throw new Error(`Failed to fetch carrots.wav (${wavResp.status})`);
+      const wavBuf = await wavResp.arrayBuffer();
+      const parsed = parseWavArrayBuffer(wavBuf);
+
+      wasmModule = mod;
+      wasmModule._wasm_init();
+      const fullVer = wasmModule.ccall("wasm_version", "string", [], []);
+      metVersion.textContent = fullVer.split("|")[0].trim();
+      appendConsole(`Initialized: ${fullVer}`);
+
+      carrotsCache = parsed;
+      clearSamples = parsed.samples;
+      sampleRate = parsed.sampleRate;
+      clipLabel.textContent = `Input: carrots.wav (${(parsed.samples.length / parsed.sampleRate).toFixed(1)}s @ ${parsed.sampleRate} Hz)`;
+
+      enableControls();
+      runBtmhaScript(scriptEditor.value);
+    } catch (err) {
+      appendConsole(`Startup error: ${err.message}`);
+      setStatus("error", "Initialization failed");
+    }
+  }
+
+  init();
+})();

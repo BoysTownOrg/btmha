@@ -14,4 +14,5 @@ void xw_close(void) {}
 void gr_cinit(void) {}
 void gr_line(int x1, int y1, int x2, int y2, int c) {}
 void gr_clrb(int x1, int y1, int x2, int y2) {}
-void gr_update(int mstatus) {}
+void gr_update(int mstatus) { (void)mstatus; }
+int chk_event(void) { return 1; }

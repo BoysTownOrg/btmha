@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BTMHA — Boys Town Master Hearing Aid Web App</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #dde3ec;
+      --text: #162133;
+      --muted: #55647a;
+      --clear-accent: #2563eb;
+      --clear-soft: #eff6ff;
+      --proc-accent: #0d9488;
+      --proc-soft: #f0fdfa;
+      --danger: #b91c1c;
+      --radius: 12px;
+      --shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+
+    header h1 {
+      margin: 0 0 4px;
+      font-size: 1.65rem;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+      max-width: 650px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: #e2e8f0;
+      color: #334155;
+      white-space: nowrap;
+    }
+
+    .badge.ready { background: #dcfce7; color: #166534; }
+    .badge.working { background: #fef3c7; color: #92400e; }
+    .badge.error { background: #fee2e2; color: var(--danger); }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .mode-btn {
+      appearance: none;
+      border: 2px solid var(--border);
+      background: var(--surface-alt);
+      border-radius: 10px;
+      padding: 14px 16px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      color: var(--text);
+    }
+
+    .mode-btn:hover:not(:disabled) { border-color: #94a3b8; }
+    .mode-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .mode-btn .mode-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 1.02rem;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+
+    .mode-btn .mode-sub {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .mode-btn .kbd {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(15, 23, 42, 0.06);
+      color: var(--muted);
+    }
+
+    .mode-btn.active-clear {
+      border-color: var(--clear-accent);
+      background: var(--clear-soft);
+    }
+    .mode-btn.active-clear .mode-title { color: var(--clear-accent); }
+
+    .mode-btn.active-proc {
+      border-color: var(--proc-accent);
+      background: var(--proc-soft);
+    }
+    .mode-btn.active-proc .mode-title { color: var(--proc-accent); }
+
+    .waveform-wrap {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #0f172a;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+
+    #waveform {
+      display: block;
+      width: 100%;
+      height: 150px;
+      cursor: pointer;
+    }
+
+    .waveform-legend {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 12px;
+      background: #1e293b;
+      color: #cbd5e1;
+      font-size: 0.78rem;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .legend-items {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .legend-swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    .transport {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .transport-left, .transport-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-alt);
+      border-color: #94a3b8;
+    }
+
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--text);
+      border-color: var(--text);
+      color: #ffffff;
+      min-width: 104px;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #27374f;
+      border-color: #27374f;
+    }
+
+    .btn-accent {
+      background: var(--proc-accent);
+      border-color: var(--proc-accent);
+      color: #ffffff;
+    }
+
+    .btn-accent:hover:not(:disabled) {
+      background: #0f766e;
+      border-color: #0f766e;
+    }
+
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .time-readout {
+      font-variant-numeric: tabular-nums;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .section-header h2 {
+      margin: 0;
+      font-size: 1.02rem;
+    }
+
+    .presets {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .preset-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--muted);
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--proc-accent);
+      color: var(--proc-accent);
+    }
+
+    .preset-btn.active {
+      border-color: var(--proc-accent);
+      background: var(--proc-soft);
+      color: var(--proc-accent);
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px 18px;
+    }
+
+    .control label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      font-weight: 600;
+      margin-bottom: 5px;
+      color: var(--text);
+    }
+
+    .control label span {
+      color: var(--proc-accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .control input[type="range"] {
+      width: 100%;
+      accent-color: var(--proc-accent);
+    }
+
+    .control select {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.86rem;
+    }
+
+    .hidden { display: none !important; }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .metric {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+    }
+
+    .metric-label {
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .metric-value {
+      font-size: 0.95rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    .file-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .action-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .pane-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    #scriptEditor {
+      width: 100%;
+      min-height: 210px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    .console-box {
+      display: flex;
+      flex-direction: column;
+      height: 210px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #0f172a;
+      overflow: hidden;
+    }
+
+    #cliOutput {
+      flex: 1;
+      padding: 10px 12px;
+      margin: 0;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.45;
+      color: #93c5fd;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .cli-input-row {
+      display: flex;
+      align-items: center;
+      border-top: 1px solid #1e293b;
+      padding: 6px 10px;
+      background: #1e293b;
+    }
+
+    .cli-prompt {
+      color: #34d399;
+      font-family: var(--mono);
+      font-weight: 700;
+      margin-right: 8px;
+      font-size: 0.82rem;
+    }
+
+    #cliInput {
+      flex: 1;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: #f8fafc;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+
+    .note {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 10px;
+    }
+
+    footer {
+      margin-top: 20px;
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    footer a {
+      color: var(--clear-accent);
+      text-decoration: none;
+    }
+
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 720px) {
+      .mode-switch, .workspace-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>BTMHA — Boys Town Master Hearing Aid</h1>
+        <p>Zero-install WebAssembly Master Hearing Aid running the full BTMHA, CHAPRO, and SIGPRO C engines locally in your browser—supporting interactive presets, custom <code>.lst</code> chains/banks, A/B listening, and C firmware export.</p>
+      </div>
+      <div class="badge working" id="statusBadge">
+        <span class="dot"></span>
+        <span id="statusText">Loading Wasm &amp; audio&hellip;</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="mode-switch" role="group" aria-label="Audio playback mode">
+        <button class="mode-btn active-clear" id="btnClear" type="button" disabled>
+          <div class="mode-title">
+            <span>Unprocessed Input</span>
+            <span class="kbd">A</span>
+          </div>
+          <div class="mode-sub">Original input signal (24 kHz mono)</div>
+        </button>
+        <button class="mode-btn" id="btnProc" type="button" disabled>
+          <div class="mode-title">
+            <span id="procModeTitle">BTMHA Processed</span>
+            <span class="kbd">B</span>
+          </div>
+          <div class="mode-sub" id="procModeSub">Active BTMHA plugin / chain output</div>
+        </button>
+      </div>
+
+      <div class="waveform-wrap">
+        <canvas id="waveform" width="880" height="150" title="Click anywhere to seek"></canvas>
+        <div class="waveform-legend">
+          <div class="legend-items">
+            <span><span class="legend-swatch" style="background:#60a5fa;"></span>Input</span>
+            <span><span class="legend-swatch" style="background:#2dd4bf;"></span>BTMHA Output</span>
+          </div>
+          <span id="clipLabel">Input: carrots.wav</span>
+        </div>
+      </div>
+
+      <div class="transport">
+        <div class="transport-left">
+          <button class="btn btn-primary" id="btnPlay" type="button" disabled>Play</button>
+          <button class="btn" id="btnRestart" type="button" disabled>Restart</button>
+          <span class="time-readout" id="timeReadout">0:00.0 / 0:00.0</span>
+        </div>
+        <div class="transport-right">
+          <label class="toggle-label" title="Match playback RMS between Input and BTMHA Output for fair A/B comparison">
+            <input type="checkbox" id="chkLevelMatch" checked>
+            RMS level-match A/B
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="chkLoop" checked>
+            Loop
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Processor Architecture &amp; Parameters</h2>
+        <div class="presets" id="presetBar">
+          <button class="preset-btn active" type="button" data-preset="gha_iir">GHA (IIR + WDRC + AFC)</button>
+          <button class="preset-btn" type="button" data-preset="gha_fir">GHA (FIR + WDRC)</button>
+          <button class="preset-btn" type="button" data-preset="icmp_chain">ICMP Chain (ciirfb + icmp)</button>
+          <button class="preset-btn" type="button" data-preset="mixer">Passthrough Mixer</button>
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <div class="control">
+          <label for="rngSpl">Input Level (rms_lev) <span id="valSpl">65 dB SPL</span></label>
+          <input type="range" id="rngSpl" min="45" max="85" step="1" value="65">
+        </div>
+        <div class="control">
+          <label for="selChunk">Chunk Size (chunk)</label>
+          <select id="selChunk">
+            <option value="16">16 samples</option>
+            <option value="32" selected>32 samples (default)</option>
+            <option value="64">64 samples</option>
+          </select>
+        </div>
+        <div class="control gha-only" id="ctrlGainOffset">
+          <label for="rngGainOffset">DSL Gain Offset <span id="valGainOffset">+0 dB</span></label>
+          <input type="range" id="rngGainOffset" min="-10" max="20" step="1" value="0">
+        </div>
+        <div class="control gha-only" id="ctrlAfc">
+          <label for="selAfc">Feedback Cancellation (AFC)</label>
+          <select id="selAfc">
+            <option value="1" selected>Enabled (afc = 1)</option>
+            <option value="0">Disabled (afc = 0)</option>
+          </select>
+        </div>
+        <div class="control gha-only" id="ctrlAttack">
+          <label for="rngAttack">DSL Attack Time <span id="valAttack">5 ms</span></label>
+          <input type="range" id="rngAttack" min="1" max="25" step="1" value="5">
+        </div>
+        <div class="control gha-only" id="ctrlRelease">
+          <label for="rngRelease">DSL Release Time <span id="valRelease">50 ms</span></label>
+          <input type="range" id="rngRelease" min="20" max="200" step="5" value="50">
+        </div>
+        <div class="control icmp-only hidden" id="ctrlIcmpGain">
+          <label for="rngIcmpGain">ICMP Max Gain (icmp_gn) <span id="valIcmpGain">20 dB</span></label>
+          <input type="range" id="rngIcmpGain" min="0" max="40" step="1" value="20">
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-label">Engine</div>
+          <div class="metric-value" id="metVersion">&mdash;</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Processor</div>
+          <div class="metric-value" id="metProc">&mdash;</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Insertion Gain</div>
+          <div class="metric-value" id="metGain">&mdash;</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Dyn. Range</div>
+          <div class="metric-value" id="metDr">&mdash;</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Delay-Aligned fwSNR</div>
+          <div class="metric-value" id="metFwsnr">&mdash;</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Wasm Speed</div>
+          <div class="metric-value" id="metSpeed">&mdash;</div>
+        </div>
+      </div>
+
+      <div class="file-actions">
+        <div class="action-group">
+          <input type="file" id="wavInput" accept=".wav,audio/wav" hidden>
+          <button class="btn" id="btnUploadWav" type="button" disabled>Load WAV&hellip;</button>
+          <button class="btn" id="btnCarrots" type="button" disabled>Carrots</button>
+          <button class="btn" id="btnTone" type="button" disabled>1 kHz Tone</button>
+        </div>
+        <div class="action-group">
+          <button class="btn" id="btnDownloadWav" type="button" disabled>Download WAV</button>
+          <button class="btn" id="btnExportVars" type="button" disabled>Export C Vars</button>
+          <button class="btn btn-accent" id="btnExportFw" type="button" disabled>Export Firmware (.c/.h)</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>BTMHA Script (.lst) &amp; Interactive CLI</h2>
+        <div class="action-group">
+          <input type="file" id="lstInput" accept=".lst,.txt" hidden>
+          <button class="btn" id="btnUploadLst" type="button" disabled>Load .lst&hellip;</button>
+          <button class="btn" id="btnDownloadLst" type="button" disabled>Save .lst</button>
+          <button class="btn btn-primary" id="btnRunScript" type="button" disabled>Run Script</button>
+        </div>
+      </div>
+
+      <div class="workspace-grid">
+        <div>
+          <div class="pane-label">
+            <span>Active BTMHA Script</span>
+            <span>Edit any plugin, chain, bank, or variable</span>
+          </div>
+          <textarea id="scriptEditor" spellcheck="false"></textarea>
+        </div>
+        <div>
+          <div class="pane-label">
+            <span>CLI Console Output</span>
+            <button class="preset-btn" id="btnClearConsole" type="button">Clear</button>
+          </div>
+          <div class="console-box">
+            <pre id="cliOutput"></pre>
+            <div class="cli-input-row">
+              <span class="cli-prompt">&gt;&gt;</span>
+              <input id="cliInput" type="text" placeholder="Type command (help, list, stream, ver, intersect)..." autocomplete="off" spellcheck="false" disabled>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        Shortcuts: <strong>A</strong> = Input, <strong>B</strong> = BTMHA Output, <strong>Space</strong> = Play/Pause (when not typing in the script editor or CLI). All DSP runs locally in WebAssembly with zero installation.
+      </div>
+    </section>
+
+    <footer>
+      <a href="https://github.com/BoysTownOrg/btmha" target="_blank" rel="noopener">BoysTownOrg/btmha</a>
+      &middot;
+      <a href="http://audres.org/chapro/">audres.org/chapro</a>
+      &middot;
+      <a href="http://audres.org/">audres.org</a>
+      &middot; Boys Town National Research Hospital
+    </footer>
+  </div>
+
+  <script src="btmha.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
