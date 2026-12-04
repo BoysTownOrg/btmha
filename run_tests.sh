@@ -48,21 +48,16 @@ if command -v python3 >/dev/null 2>&1; then
         echo "  SKIP: Python.h not found"
     fi
 
-    python3 - <<'PYEOF'
-import re, shutil, subprocess
-
-html = open("shell_minimal.html", encoding="utf-8").read()
-assert html.count("locateFile:") == 1, "Expected exactly one locateFile definition in shell_minimal.html"
-assert "function escapeHtml(" in html, "Expected escapeHtml helper in shell_minimal.html"
-scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, re.S)
-assert len(scripts) == 1, "Expected one inline script block in shell_minimal.html"
-if shutil.which("node"):
-    proc = subprocess.run(["node", "--check"], input=scripts[0], text=True, capture_output=True)
-    assert proc.returncode == 0, f"node --check failed:\n{proc.stderr}"
-    print("  PASS: shell_minimal.html JS syntax & structure (node --check)")
-else:
-    print("  PASS: shell_minimal.html structure check (node not installed)")
-PYEOF
+    if command -v node >/dev/null 2>&1; then
+        node --check wasm/app.js
+        echo "  PASS: wasm/app.js JS syntax check (node --check)"
+        if [ -f wasm/btmha.js ] && [ -f wasm/btmha.wasm ] && [ -f wasm/carrots.wav ]; then
+            (cd wasm && node test_wasm.mjs >/dev/null)
+            echo "  PASS: wasm/test_wasm.mjs end-to-end WASM test"
+        fi
+    else
+        echo "  SKIP: node not installed"
+    fi
 else
     echo "  SKIP: python3 not found"
 fi
