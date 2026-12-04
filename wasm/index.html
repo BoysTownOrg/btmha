@@ -162,7 +162,7 @@
     #waveform {
       display: block;
       width: 100%;
-      height: 150px;
+      height: 185px;
       cursor: pointer;
     }
 
@@ -176,6 +176,41 @@
       font-size: 0.78rem;
       flex-wrap: wrap;
       gap: 8px;
+    }
+
+    .view-tabs {
+      display: inline-flex;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .view-tab {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .view-tab:hover { color: #e2e8f0; }
+
+    .view-tab.active {
+      background: #0d9488;
+      color: #ffffff;
+    }
+
+    #hoverReadout {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: #fbbf24;
     }
 
     .legend-items {
@@ -532,12 +567,20 @@
       </div>
 
       <div class="waveform-wrap">
-        <canvas id="waveform" width="880" height="150" title="Click anywhere to seek"></canvas>
+        <canvas id="waveform" width="880" height="185" title="Click to seek in Waveform view; hover for readout in Spectrum / Insertion Gain views"></canvas>
         <div class="waveform-legend">
           <div class="legend-items">
-            <span><span class="legend-swatch" style="background:#60a5fa;"></span>Input</span>
-            <span><span class="legend-swatch" style="background:#2dd4bf;"></span>BTMHA Output</span>
+            <div class="view-tabs" id="viewTabs" role="tablist" aria-label="Plot view">
+              <button class="view-tab active" type="button" data-view="waveform">Waveform</button>
+              <button class="view-tab" type="button" data-view="spectrum">Spectrum (LTASS)</button>
+              <button class="view-tab" type="button" data-view="gain">Insertion Gain</button>
+            </div>
+            <span id="legendSeries">
+              <span><span class="legend-swatch" style="background:#60a5fa;"></span>Input</span>
+              <span style="margin-left:10px;"><span class="legend-swatch" style="background:#2dd4bf;"></span>BTMHA Output</span>
+            </span>
           </div>
+          <span id="hoverReadout"></span>
           <span id="clipLabel">Input: carrots.wav</span>
         </div>
       </div>
@@ -583,6 +626,16 @@
             <option value="16">16 samples</option>
             <option value="32" selected>32 samples (default)</option>
             <option value="64">64 samples</option>
+          </select>
+        </div>
+        <div class="control gha-only" id="ctrlAudiogram">
+          <label for="selAudiogram">Audiogram / DSL Prescription</label>
+          <select id="selAudiogram">
+            <option value="default_dsl" selected>Default DSL (Moderate Sloping)</option>
+            <option value="mild_hf">Mild High-Frequency Loss (N2)</option>
+            <option value="steep_hf">Steep High-Frequency Loss (S2)</option>
+            <option value="flat_mod">Flat Moderate Loss (N4)</option>
+            <option value="flat_unity">Linear Unity (0 dB flat)</option>
           </select>
         </div>
         <div class="control gha-only" id="ctrlGainOffset">

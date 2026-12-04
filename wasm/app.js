@@ -1,7 +1,34 @@
 (() => {
   "use strict";
 
-  const BASE_DSL_TKGAIN = [-13.5942, -16.5909, -3.7978, 6.6176, 11.3050, 23.7183, 35.8586, 37.3885];
+  const AUDIOGRAM_PRESETS = {
+    default_dsl: {
+      tkgain: [-13.5942, -16.5909, -3.7978, 6.6176, 11.3050, 23.7183, 35.8586, 37.3885],
+      cr:     [0.7, 0.9, 1.0, 1.1, 1.2, 1.4, 1.6, 1.7],
+      bolt:   [78.7667, 88.2, 90.7, 92.8333, 98.2, 103.3, 101.9, 99.8],
+    },
+    mild_hf: {
+      tkgain: [0.0, 0.0, 2.0, 6.0, 12.0, 18.0, 24.0, 26.0],
+      cr:     [1.0, 1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.7],
+      bolt:   [90.0, 92.0, 95.0, 98.0, 100.0, 102.0, 102.0, 100.0],
+    },
+    steep_hf: {
+      tkgain: [-6.0, -4.0, 0.0, 8.0, 20.0, 32.0, 40.0, 42.0],
+      cr:     [1.0, 1.0, 1.0, 1.2, 1.5, 1.8, 2.0, 2.0],
+      bolt:   [85.0, 88.0, 92.0, 96.0, 102.0, 105.0, 105.0, 103.0],
+    },
+    flat_mod: {
+      tkgain: [18.0, 18.0, 20.0, 20.0, 22.0, 22.0, 24.0, 24.0],
+      cr:     [1.4, 1.4, 1.5, 1.5, 1.6, 1.6, 1.7, 1.7],
+      bolt:   [100.0, 100.0, 102.0, 102.0, 104.0, 104.0, 104.0, 102.0],
+    },
+    flat_unity: {
+      tkgain: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      cr:     [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+      bolt:   [110.0, 110.0, 110.0, 110.0, 110.0, 110.0, 110.0, 110.0],
+    },
+  };
+  const CROSS_FREQS = [317.2, 503.0, 797.6, 1264.9, 2005.9, 3181.1, 5044.7];
 
   // DOM elements
   const statusBadge = document.getElementById("statusBadge");
@@ -16,6 +43,9 @@
   const chkLoop = document.getElementById("chkLoop");
   const timeReadout = document.getElementById("timeReadout");
   const clipLabel = document.getElementById("clipLabel");
+  const hoverReadout = document.getElementById("hoverReadout");
+  const legendSeries = document.getElementById("legendSeries");
+  const viewTabButtons = Array.from(document.querySelectorAll("#viewTabs .view-tab"));
   const canvas = document.getElementById("waveform");
   const ctx2d = canvas.getContext("2d");
 
@@ -23,6 +53,7 @@
   const rngSpl = document.getElementById("rngSpl");
   const valSpl = document.getElementById("valSpl");
   const selChunk = document.getElementById("selChunk");
+  const selAudiogram = document.getElementById("selAudiogram");
   const rngGainOffset = document.getElementById("rngGainOffset");
   const valGainOffset = document.getElementById("valGainOffset");
   const selAfc = document.getElementById("selAfc");
@@ -85,6 +116,9 @@
 
   let envClear = null;
   let envProc = null;
+  let plotView = "waveform"; // "waveform" | "spectrum" | "gain"
+  let specData = null;       // { freqs, inDb, outDb, gainDb }
+  let hoverX = null;
   const cliHistory = [];
   let cliHistoryIdx = -1;
 
@@ -253,8 +287,11 @@
     const atk = Number(rngAttack.value);
     const rel = Number(rngRelease.value);
     const icmpGn = Number(rngIcmpGain.value);
+    const ag = AUDIOGRAM_PRESETS[selAudiogram.value] || AUDIOGRAM_PRESETS.default_dsl;
 
-    const shiftedGain = BASE_DSL_TKGAIN.map((g) => (g + gainOff).toFixed(2)).join(" ");
+    const shiftedGain = ag.tkgain.map((g) => (g + gainOff).toFixed(2)).join(" ");
+    const crStr = ag.cr.map((c) => c.toFixed(2)).join(" ");
+    const boltStr = ag.bolt.map((b) => b.toFixed(1)).join(" ");
 
     if (preset === "gha_iir") {
       return [
@@ -268,6 +305,8 @@
         `dsl_attack  = ${atk}`,
         `dsl_release = ${rel}`,
         `dsl_tkgain  = [${shiftedGain}]`,
+        `dsl_cr      = [${crStr}]`,
+        `dsl_bolt    = [${boltStr}]`,
       ].join("\n");
     }
     if (preset === "gha_fir") {
@@ -282,6 +321,8 @@
         `dsl_attack  = ${atk}`,
         `dsl_release = ${rel}`,
         `dsl_tkgain  = [${shiftedGain}]`,
+        `dsl_cr      = [${crStr}]`,
+        `dsl_bolt    = [${boltStr}]`,
       ].join("\n");
     }
     if (preset === "icmp_chain") {
@@ -426,6 +467,308 @@
     return chkLoop.checked ? t % dur : Math.min(t, dur);
   }
 
+  function fftRadix2(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        let tr = re[i]; re[i] = re[j]; re[j] = tr;
+        let ti = im[i]; im[i] = im[j]; im[j] = ti;
+      }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = (-2 * Math.PI) / len;
+      const wlenRe = Math.cos(ang);
+      const wlenIm = Math.sin(ang);
+      const half = len >> 1;
+      for (let i = 0; i < n; i += len) {
+        let wRe = 1.0, wIm = 0.0;
+        for (let j = 0; j < half; j++) {
+          const uRe = re[i + j], uIm = im[i + j];
+          const vRe = re[i + j + half] * wRe - im[i + j + half] * wIm;
+          const vIm = re[i + j + half] * wIm + im[i + j + half] * wRe;
+          re[i + j] = uRe + vRe;
+          im[i + j] = uIm + vIm;
+          re[i + j + half] = uRe - vRe;
+          im[i + j + half] = uIm - vIm;
+          const nextWRe = wRe * wlenRe - wIm * wlenIm;
+          wIm = wRe * wlenIm + wIm * wlenRe;
+          wRe = nextWRe;
+        }
+      }
+    }
+  }
+
+  function computeWelchPsd(samples, nfft = 1024) {
+    const bins = (nfft >> 1) + 1;
+    const psd = new Float64Array(bins);
+    const win = new Float32Array(nfft);
+    let winPow = 0;
+    for (let i = 0; i < nfft; i++) {
+      const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (nfft - 1)));
+      win[i] = w;
+      winPow += w * w;
+    }
+    const step = nfft >> 1;
+    const nFrames = Math.max(1, Math.floor((samples.length - step) / step));
+    const re = new Float64Array(nfft);
+    const im = new Float64Array(nfft);
+
+    for (let f = 0; f < nFrames; f++) {
+      const off = f * step;
+      const len = Math.min(nfft, samples.length - off);
+      re.fill(0);
+      im.fill(0);
+      for (let i = 0; i < len; i++) {
+        re[i] = samples[off + i] * win[i];
+      }
+      fftRadix2(re, im);
+      for (let k = 0; k < bins; k++) {
+        psd[k] += re[k] * re[k] + im[k] * im[k];
+      }
+    }
+    const norm = Math.max(nFrames * winPow, 1e-20);
+    for (let k = 0; k < bins; k++) {
+      psd[k] /= norm;
+    }
+    return psd;
+  }
+
+  function buildSpectrumData(inArr, outArr, sr) {
+    const nfft = 1024;
+    const psdIn = computeWelchPsd(inArr, nfft);
+    const psdOut = computeWelchPsd(outArr, nfft);
+    const fMin = 125;
+    const fMax = Math.min(sr * 0.48, 10000);
+    const nPts = 220;
+    const freqs = new Float64Array(nPts);
+    const inDb = new Float64Array(nPts);
+    const outDb = new Float64Array(nPts);
+    const gainDb = new Float64Array(nPts);
+    const logMin = Math.log10(fMin);
+    const logMax = Math.log10(fMax);
+    const binHz = sr / nfft;
+    const maxBin = psdIn.length - 1;
+    const smoothFactor = Math.pow(2, 1 / 12); // +/- 1/12 oct smoothing (1/6 oct window)
+
+    for (let p = 0; p < nPts; p++) {
+      const f = Math.pow(10, logMin + (p / (nPts - 1)) * (logMax - logMin));
+      freqs[p] = f;
+      const k0 = Math.max(1, Math.floor((f / smoothFactor) / binHz));
+      const k1 = Math.min(maxBin, Math.ceil((f * smoothFactor) / binHz));
+      let sIn = 0, sOut = 0, cnt = 0;
+      for (let k = k0; k <= k1; k++) {
+        sIn += psdIn[k];
+        sOut += psdOut[k];
+        cnt++;
+      }
+      const pIn = Math.max(sIn / Math.max(cnt, 1), 1e-20);
+      const pOut = Math.max(sOut / Math.max(cnt, 1), 1e-20);
+      inDb[p] = 10 * Math.log10(pIn);
+      outDb[p] = 10 * Math.log10(pOut);
+      gainDb[p] = outDb[p] - inDb[p];
+    }
+    return { freqs, inDb, outDb, gainDb, fMin, fMax };
+  }
+
+  function drawPlot() {
+    if (plotView === "spectrum") drawSpectrum();
+    else if (plotView === "gain") drawInsertionGain();
+    else drawWaveform();
+  }
+
+  function drawFreqGrid(padL, padR, padT, padB, fMin, fMax, yMin, yMax, yStep, unitSuffix) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const logMin = Math.log10(fMin);
+    const logMax = Math.log10(fMax);
+    const xOfF = (f) => padL + ((Math.log10(f) - logMin) / (logMax - logMin)) * plotW;
+    const yOfV = (v) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
+
+    ctx2d.fillStyle = "#0f172a";
+    ctx2d.fillRect(0, 0, w, h);
+
+    ctx2d.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx2d.textAlign = "right";
+    ctx2d.textBaseline = "middle";
+    for (let v = Math.ceil(yMin / yStep) * yStep; v <= yMax; v += yStep) {
+      const y = yOfV(v);
+      ctx2d.strokeStyle = v === 0 ? "rgba(226, 232, 240, 0.45)" : "rgba(148, 163, 184, 0.16)";
+      ctx2d.lineWidth = v === 0 ? 1.2 : 1;
+      ctx2d.setLineDash(v === 0 ? [4, 4] : []);
+      ctx2d.beginPath();
+      ctx2d.moveTo(padL, y);
+      ctx2d.lineTo(w - padR, y);
+      ctx2d.stroke();
+      ctx2d.setLineDash([]);
+      ctx2d.fillStyle = "#94a3b8";
+      ctx2d.fillText(`${v}${unitSuffix}`, padL - 6, y);
+    }
+
+    const fTicks = [125, 250, 500, 1000, 2000, 4000, 8000];
+    ctx2d.textAlign = "center";
+    ctx2d.textBaseline = "top";
+    for (const f of fTicks) {
+      if (f < fMin || f > fMax) continue;
+      const x = xOfF(f);
+      ctx2d.strokeStyle = "rgba(148, 163, 184, 0.16)";
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath();
+      ctx2d.moveTo(x, padT);
+      ctx2d.lineTo(x, h - padB);
+      ctx2d.stroke();
+      ctx2d.fillStyle = "#94a3b8";
+      ctx2d.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x, h - padB + 4);
+    }
+
+    ctx2d.strokeStyle = "rgba(148, 163, 184, 0.3)";
+    ctx2d.strokeRect(padL, padT, plotW, plotH);
+    return { xOfF, yOfV, plotW, plotH };
+  }
+
+  function drawSpectrum() {
+    const padL = 48, padR = 14, padT = 12, padB = 22;
+    if (!specData) {
+      drawFreqGrid(padL, padR, padT, padB, 125, 10000, -80, 0, 20, " dB");
+      return;
+    }
+    const { freqs, inDb, outDb, gainDb, fMin, fMax } = specData;
+    let maxDb = -120;
+    for (let i = 0; i < freqs.length; i++) {
+      if (inDb[i] > maxDb) maxDb = inDb[i];
+      if (outDb[i] > maxDb) maxDb = outDb[i];
+    }
+    const yMax = Math.ceil(maxDb / 10) * 10 + 5;
+    const yMin = yMax - 70;
+    const { xOfF, yOfV } = drawFreqGrid(padL, padR, padT, padB, fMin, fMax, yMin, yMax, 10, "");
+
+    const plotCurve = (vals, color, width) => {
+      ctx2d.strokeStyle = color;
+      ctx2d.lineWidth = width;
+      ctx2d.beginPath();
+      for (let i = 0; i < freqs.length; i++) {
+        const x = xOfF(freqs[i]);
+        const y = Math.max(padT, Math.min(canvas.height - padB, yOfV(vals[i])));
+        if (i === 0) ctx2d.moveTo(x, y);
+        else ctx2d.lineTo(x, y);
+      }
+      ctx2d.stroke();
+    };
+    plotCurve(inDb, "#60a5fa", 2);
+    plotCurve(outDb, "#2dd4bf", 2.2);
+
+    if (hoverX !== null && hoverX >= padL && hoverX <= canvas.width - padR) {
+      const frac = (hoverX - padL) / (canvas.width - padL - padR);
+      const idx = Math.max(0, Math.min(freqs.length - 1, Math.round(frac * (freqs.length - 1))));
+      const x = xOfF(freqs[idx]);
+      ctx2d.strokeStyle = "rgba(251, 191, 36, 0.7)";
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath();
+      ctx2d.moveTo(x, padT);
+      ctx2d.lineTo(x, canvas.height - padB);
+      ctx2d.stroke();
+      const fLabel = freqs[idx] >= 1000 ? `${(freqs[idx] / 1000).toFixed(2)} kHz` : `${Math.round(freqs[idx])} Hz`;
+      const g = gainDb[idx];
+      hoverReadout.textContent = `${fLabel} | In ${inDb[idx].toFixed(1)} dB | Out ${outDb[idx].toFixed(1)} dB (${g >= 0 ? "+" : ""}${g.toFixed(1)} dB)`;
+    }
+  }
+
+  function drawInsertionGain() {
+    const padL = 48, padR = 14, padT = 12, padB = 22;
+    if (!specData) {
+      drawFreqGrid(padL, padR, padT, padB, 125, 10000, -20, 40, 10, " dB");
+      return;
+    }
+    const { freqs, gainDb, fMin, fMax } = specData;
+    let minG = 0, maxG = 10;
+    for (let i = 0; i < freqs.length; i++) {
+      if (gainDb[i] < minG) minG = gainDb[i];
+      if (gainDb[i] > maxG) maxG = gainDb[i];
+    }
+    const yMin = Math.min(-20, Math.floor((minG - 5) / 10) * 10);
+    const yMax = Math.max(30, Math.ceil((maxG + 5) / 10) * 10);
+    const { xOfF, yOfV } = drawFreqGrid(padL, padR, padT, padB, fMin, fMax, yMin, yMax, 10, " dB");
+
+    // Subtle DSL crossover markers when using GHA presets
+    if (activePreset === "gha_iir" || activePreset === "gha_fir") {
+      ctx2d.strokeStyle = "rgba(251, 191, 36, 0.18)";
+      ctx2d.lineWidth = 1;
+      ctx2d.setLineDash([2, 3]);
+      for (const cf of CROSS_FREQS) {
+        if (cf >= fMin && cf <= fMax) {
+          const cx = xOfF(cf);
+          ctx2d.beginPath();
+          ctx2d.moveTo(cx, padT);
+          ctx2d.lineTo(cx, canvas.height - padB);
+          ctx2d.stroke();
+        }
+      }
+      ctx2d.setLineDash([]);
+    }
+
+    const yZero = Math.max(padT, Math.min(canvas.height - padB, yOfV(0)));
+    ctx2d.fillStyle = "rgba(45, 212, 191, 0.18)";
+    ctx2d.beginPath();
+    ctx2d.moveTo(xOfF(freqs[0]), yZero);
+    for (let i = 0; i < freqs.length; i++) {
+      const x = xOfF(freqs[i]);
+      const y = Math.max(padT, Math.min(canvas.height - padB, yOfV(gainDb[i])));
+      ctx2d.lineTo(x, y);
+    }
+    ctx2d.lineTo(xOfF(freqs[freqs.length - 1]), yZero);
+    ctx2d.closePath();
+    ctx2d.fill();
+
+    ctx2d.strokeStyle = "#2dd4bf";
+    ctx2d.lineWidth = 2.4;
+    ctx2d.beginPath();
+    for (let i = 0; i < freqs.length; i++) {
+      const x = xOfF(freqs[i]);
+      const y = Math.max(padT, Math.min(canvas.height - padB, yOfV(gainDb[i])));
+      if (i === 0) ctx2d.moveTo(x, y);
+      else ctx2d.lineTo(x, y);
+    }
+    ctx2d.stroke();
+
+    if (hoverX !== null && hoverX >= padL && hoverX <= canvas.width - padR) {
+      const frac = (hoverX - padL) / (canvas.width - padL - padR);
+      const idx = Math.max(0, Math.min(freqs.length - 1, Math.round(frac * (freqs.length - 1))));
+      const x = xOfF(freqs[idx]);
+      const y = Math.max(padT, Math.min(canvas.height - padB, yOfV(gainDb[idx])));
+      ctx2d.strokeStyle = "rgba(251, 191, 36, 0.7)";
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath();
+      ctx2d.moveTo(x, padT);
+      ctx2d.lineTo(x, canvas.height - padB);
+      ctx2d.stroke();
+      ctx2d.fillStyle = "#fbbf24";
+      ctx2d.beginPath();
+      ctx2d.arc(x, y, 4, 0, Math.PI * 2);
+      ctx2d.fill();
+      const fLabel = freqs[idx] >= 1000 ? `${(freqs[idx] / 1000).toFixed(2)} kHz` : `${Math.round(freqs[idx])} Hz`;
+      const g = gainDb[idx];
+      hoverReadout.textContent = `${fLabel} | Insertion Gain: ${g >= 0 ? "+" : ""}${g.toFixed(1)} dB`;
+    }
+  }
+
+  function setPlotView(nextView) {
+    plotView = nextView;
+    hoverX = null;
+    hoverReadout.textContent = "";
+    viewTabButtons.forEach((b) => b.classList.toggle("active", b.dataset.view === nextView));
+    if (nextView === "gain") {
+      legendSeries.innerHTML = '<span><span class="legend-swatch" style="background:#2dd4bf;"></span>Out &minus; In (dB)</span>';
+    } else {
+      legendSeries.innerHTML = '<span><span class="legend-swatch" style="background:#60a5fa;"></span>Input</span><span style="margin-left:10px;"><span class="legend-swatch" style="background:#2dd4bf;"></span>BTMHA Output</span>';
+    }
+    canvas.style.cursor = nextView === "waveform" ? "pointer" : "crosshair";
+    drawPlot();
+  }
+
   function drawWaveform() {
     const w = canvas.width;
     const h = canvas.height;
@@ -501,7 +844,7 @@
     stopSourcesOnly();
     isPlaying = false;
     btnPlay.textContent = "Play";
-    drawWaveform();
+    drawPlot();
     updateTimeDisplay();
   }
 
@@ -550,14 +893,14 @@
         playbackOffset = 0;
         stopSourcesOnly();
         btnPlay.textContent = "Play";
-        drawWaveform();
+        drawPlot();
         updateTimeDisplay();
       }
     };
 
     const tick = () => {
       if (!isPlaying) return;
-      drawWaveform();
+      if (plotView === "waveform") drawWaveform();
       updateTimeDisplay();
       rafId = requestAnimationFrame(tick);
     };
@@ -578,7 +921,7 @@
       gainClear.gain.linearRampToValueAtTime(mode === "clear" ? 1.0 : 0.0, now + ramp);
       gainProc.gain.linearRampToValueAtTime(mode === "proc" ? 1.0 : 0.0, now + ramp);
     }
-    drawWaveform();
+    drawPlot();
   }
 
   function rebuildAudioBuffers(preservePlayback = true) {
@@ -600,7 +943,7 @@
       procPlayBuffer = null;
     }
 
-    drawWaveform();
+    drawPlot();
     updateTimeDisplay();
     if (preservePlayback && wasPlaying) {
       startPlayback(savedOffset);
@@ -636,6 +979,7 @@
       const fwsnr = wasmModule._wasm_calc_fwsnr(inPtr, outPtr, n, sampleRate);
 
       procRawSamples = out;
+      specData = buildSpectrumData(clearSamples, procRawSamples, sampleRate);
       const rmsIn = computeRms(clearSamples);
       const rmsOut = computeRms(procRawSamples);
       const gainDb = 20 * Math.log10(Math.max(rmsOut, 1e-20) / Math.max(rmsIn, 1e-20));
@@ -724,7 +1068,7 @@
   btnRestart.addEventListener("click", () => {
     playbackOffset = 0;
     if (isPlaying) startPlayback(0);
-    else { drawWaveform(); updateTimeDisplay(); }
+    else { drawPlot(); updateTimeDisplay(); }
   });
   chkLevelMatch.addEventListener("change", () => rebuildAudioBuffers(true));
   chkLoop.addEventListener("change", () => {
@@ -732,14 +1076,34 @@
     if (srcProc) srcProc.loop = chkLoop.checked;
   });
 
+  viewTabButtons.forEach((btn) => {
+    btn.addEventListener("click", () => setPlotView(btn.dataset.view));
+  });
+
   canvas.addEventListener("click", (ev) => {
+    if (plotView !== "waveform") return;
     const dur = getDuration();
     if (dur <= 0) return;
     const rect = canvas.getBoundingClientRect();
     const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
     const target = frac * dur;
     if (isPlaying) startPlayback(target);
-    else { playbackOffset = target; drawWaveform(); updateTimeDisplay(); }
+    else { playbackOffset = target; drawPlot(); updateTimeDisplay(); }
+  });
+
+  canvas.addEventListener("mousemove", (ev) => {
+    if (plotView === "waveform") return;
+    const rect = canvas.getBoundingClientRect();
+    hoverX = ((ev.clientX - rect.left) / rect.width) * canvas.width;
+    drawPlot();
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    if (hoverX !== null) {
+      hoverX = null;
+      hoverReadout.textContent = "";
+      drawPlot();
+    }
   });
 
   presetButtons.forEach((btn) => {
@@ -750,7 +1114,7 @@
     });
   });
 
-  [rngSpl, selChunk, rngGainOffset, selAfc, rngAttack, rngRelease, rngIcmpGain].forEach((el) => {
+  [rngSpl, selChunk, selAudiogram, rngGainOffset, selAfc, rngAttack, rngRelease, rngIcmpGain].forEach((el) => {
     el.addEventListener("input", schedulePresetReprocess);
     el.addEventListener("change", schedulePresetReprocess);
   });
