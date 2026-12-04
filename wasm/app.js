@@ -1241,6 +1241,7 @@
       setStatus("working", "Loading Wasm & audio...");
       const [mod, wavResp] = await Promise.all([
         window.createBtmha({
+          locateFile: (p) => (p.endsWith(".wasm") && window.BTMHA_ASSET_VER) ? `${p}?v=${window.BTMHA_ASSET_VER}` : p,
           print: (txt) => appendConsole(txt),
           printErr: (txt) => appendConsole(txt),
         }),
