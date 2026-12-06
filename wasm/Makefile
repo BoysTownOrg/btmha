@@ -47,7 +47,7 @@ BTMHA_OBJS = $(patsubst %.c,obj/btmha/%.o,$(notdir $(BTMHA_SRCS)))
 CHAPRO_OBJS = $(patsubst %.c,obj/chapro/%.o,$(notdir $(CHAPRO_SRCS)))
 SIGPRO_OBJS = $(patsubst %.c,obj/sigpro/%.o,$(notdir $(SIGPRO_SRCS)))
 
-EXPORTS = -s EXPORTED_FUNCTIONS="['_wasm_init','_wasm_reset','_wasm_version','_wasm_exec','_wasm_process_buffer','_wasm_calc_fwsnr','_malloc','_free']"
+EXPORTS = -s EXPORTED_FUNCTIONS="['_wasm_init','_wasm_reset','_wasm_version','_wasm_exec','_wasm_process_buffer','_wasm_calc_fwsnr','_wasm_get_last_io_len','_wasm_get_last_io_sr','_wasm_copy_last_io','_malloc','_free']"
 METHODS = -s EXPORTED_RUNTIME_METHODS="['ccall','cwrap','HEAPF32','FS']"
 WASM_FLAGS = -s MODULARIZE=1 -s EXPORT_NAME="createBtmha" -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=33554432
 

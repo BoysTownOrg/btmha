@@ -89,6 +89,9 @@
   const cliOutput = document.getElementById("cliOutput");
   const cliInput = document.getElementById("cliInput");
   const btnClearConsole = document.getElementById("btnClearConsole");
+  const btnGuide = document.getElementById("btnGuide");
+  const btnCloseGuide = document.getElementById("btnCloseGuide");
+  const guideModal = document.getElementById("guideModal");
 
   // Application state
   let wasmModule = null;
@@ -1014,16 +1017,111 @@
     }, 60);
   }
 
-  function runCliCommand(cmd) {
-    if (!wasmModule) return;
-    const trimmed = cmd.trim();
-    if (!trimmed) return;
-    appendConsole(`>> ${trimmed}`);
-    if (cliHistory[cliHistory.length - 1] !== trimmed) {
-      cliHistory.push(trimmed);
+  function autoResizeCliInput() {
+    cliInput.style.height = "auto";
+    cliInput.style.height = `${Math.min(cliInput.scrollHeight, 96)}px`;
+  }
+
+  function syncAudioFromLastCliStart(elapsedMs) {
+    if (!wasmModule) return false;
+    const n = wasmModule._wasm_get_last_io_len();
+    if (n <= 0) return false;
+    const sr = wasmModule._wasm_get_last_io_sr() || 24000;
+    const inPtr = wasmModule._malloc(n * 4);
+    const outPtr = wasmModule._malloc(n * 4);
+    try {
+      const copied = wasmModule._wasm_copy_last_io(inPtr, outPtr, n);
+      if (copied <= 0) return false;
+      const inArr = new Float32Array(copied);
+      const outArr = new Float32Array(copied);
+      inArr.set(wasmModule.HEAPF32.subarray(inPtr >> 2, (inPtr >> 2) + copied));
+      outArr.set(wasmModule.HEAPF32.subarray(outPtr >> 2, (outPtr >> 2) + copied));
+      const fwsnr = wasmModule._wasm_calc_fwsnr(inPtr, outPtr, copied, sr);
+
+      clearSamples = inArr;
+      procRawSamples = outArr;
+      sampleRate = sr;
+      specData = buildSpectrumData(clearSamples, procRawSamples, sampleRate);
+
+      const rmsIn = computeRms(clearSamples);
+      const rmsOut = computeRms(procRawSamples);
+      const gainDb = 20 * Math.log10(Math.max(rmsOut, 1e-20) / Math.max(rmsIn, 1e-20));
+      const drIn = frameDynamicRangeDb(clearSamples, sampleRate);
+      const drOut = frameDynamicRangeDb(procRawSamples, sampleRate);
+      const speedRt = (copied / sampleRate) / Math.max(elapsedMs / 1000, 1e-6);
+
+      metGain.textContent = `${gainDb >= 0 ? "+" : ""}${gainDb.toFixed(1)} dB`;
+      metDr.textContent = `${drIn.toFixed(1)} \u2192 ${drOut.toFixed(1)} dB`;
+      metFwsnr.textContent = Number.isFinite(fwsnr) ? `${fwsnr.toFixed(1)} dB` : "—";
+      metSpeed.textContent = `${speedRt.toFixed(1)}x RT`;
+      updatePresetUI("custom");
+      rebuildAudioBuffers(false);
+      setMode("proc");
+      startPlayback(0);
+      setStatus("ready", "Ready");
+      return true;
+    } finally {
+      wasmModule._free(inPtr);
+      wasmModule._free(outPtr);
+    }
+  }
+
+  function runCliCommand(rawText) {
+    if (!wasmModule || !rawText) return;
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.trim().replace(/^>>?\s*/, ""))
+      .filter((l) => l.length > 0);
+    if (lines.length === 0) return;
+
+    const historyEntry = lines.join("\n");
+    if (cliHistory[cliHistory.length - 1] !== historyEntry) {
+      cliHistory.push(historyEntry);
     }
     cliHistoryIdx = -1;
-    wasmModule.ccall("wasm_exec", "number", ["string"], [trimmed]);
+
+    let sawExplicitOutput = false;
+    for (const line of lines) {
+      appendConsole(`>> ${line}`);
+      const parts = line.split(/\s+/);
+      const cmd = parts[0];
+
+      if (/^output\s*=/.test(line)) {
+        sawExplicitOutput = true;
+      }
+
+      if (cmd === "start") {
+        // Ensure offline full-buffer processing so WebAudio receives the full output
+        if (!sawExplicitOutput) {
+          wasmModule.ccall("wasm_exec", "number", ["string"], ["output = /_btmha_out.wav"]);
+        }
+        setStatus("working", "Running CLI start...");
+        const t0 = performance.now();
+        wasmModule.ccall("wasm_exec", "number", ["string"], ["start"]);
+        const elapsedMs = performance.now() - t0;
+        syncAudioFromLastCliStart(elapsedMs);
+      } else if (cmd === "play") {
+        const playOut = parts[1] === "@";
+        setMode(playOut ? "proc" : "clear");
+        startPlayback(0);
+      } else if (cmd === "export" || cmd === "export_fw") {
+        const name = parts[1] || (cmd === "export_fw" ? "btmha_firmware" : "btmha_export");
+        wasmModule.ccall("wasm_exec", "number", ["string"], [line]);
+        try {
+          const cBytes = wasmModule.FS.readFile(`${name}.c`);
+          const hBytes = wasmModule.FS.readFile(`${name}.h`);
+          const base = name.split("/").pop();
+          triggerDownloadBlob(new Blob([cBytes], { type: "text/plain" }), `${base}.c`);
+          setTimeout(() => {
+            triggerDownloadBlob(new Blob([hBytes], { type: "text/plain" }), `${base}.h`);
+          }, 150);
+        } catch (err) {
+          appendConsole(`Export download note: ${err.message}`);
+        }
+      } else {
+        wasmModule.ccall("wasm_exec", "number", ["string"], [line]);
+      }
+    }
   }
 
   function exportMemfsPair(cmd, basePath, downloadBase) {
@@ -1130,6 +1228,11 @@
     if (!file) return;
     try {
       const buf = await file.arrayBuffer();
+      if (wasmModule) {
+        try {
+          wasmModule.FS.writeFile(`/${file.name}`, new Uint8Array(buf));
+        } catch (_) {}
+      }
       const parsed = parseWavArrayBuffer(buf);
       setInputSignal(parsed.samples, parsed.sampleRate, file.name);
     } catch (err) {
@@ -1196,19 +1299,23 @@
     cliOutput.textContent = "";
   });
 
+  cliInput.addEventListener("input", autoResizeCliInput);
+
   cliInput.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") {
+    if (ev.key === "Enter" && !ev.shiftKey) {
       ev.preventDefault();
       const cmd = cliInput.value;
       cliInput.value = "";
+      autoResizeCliInput();
       runCliCommand(cmd);
-    } else if (ev.key === "ArrowUp") {
+    } else if (ev.key === "ArrowUp" && !cliInput.value.includes("\n")) {
       ev.preventDefault();
       if (cliHistoryIdx < cliHistory.length - 1) {
         cliHistoryIdx++;
         cliInput.value = cliHistory[cliHistory.length - 1 - cliHistoryIdx];
+        autoResizeCliInput();
       }
-    } else if (ev.key === "ArrowDown") {
+    } else if (ev.key === "ArrowDown" && !cliInput.value.includes("\n")) {
       ev.preventDefault();
       if (cliHistoryIdx > 0) {
         cliHistoryIdx--;
@@ -1217,10 +1324,52 @@
         cliHistoryIdx = -1;
         cliInput.value = "";
       }
+      autoResizeCliInput();
+    }
+  });
+
+  function closeGuideModal() {
+    guideModal.classList.remove("open");
+  }
+
+  btnGuide.addEventListener("click", () => guideModal.classList.add("open"));
+  btnCloseGuide.addEventListener("click", closeGuideModal);
+  guideModal.addEventListener("click", (ev) => {
+    if (ev.target === guideModal) closeGuideModal();
+  });
+
+  guideModal.querySelectorAll(".snippet-box").forEach((box) => {
+    const codeEl = box.querySelector("code");
+    const copyBtn = box.querySelector(".snippet-btn.copy");
+    const runBtn = box.querySelector(".snippet-btn.run");
+    if (copyBtn && codeEl) {
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(codeEl.textContent);
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => { copyBtn.textContent = "Copy"; }, 1200);
+        } catch (_) {
+          cliInput.value = codeEl.textContent;
+          autoResizeCliInput();
+          closeGuideModal();
+          cliInput.focus();
+        }
+      });
+    }
+    if (runBtn && codeEl) {
+      runBtn.addEventListener("click", () => {
+        const snippet = codeEl.textContent;
+        closeGuideModal();
+        runCliCommand(snippet);
+      });
     }
   });
 
   document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && guideModal.classList.contains("open")) {
+      closeGuideModal();
+      return;
+    }
     const tag = ev.target && ev.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (ev.key === "a" || ev.key === "A") setMode("clear");
@@ -1253,6 +1402,13 @@
 
       wasmModule = mod;
       wasmModule._wasm_init();
+      // Preload carrots.wav into Emscripten MEMFS so CLI commands like `input = carrots.wav` work verbatim
+      try {
+        const rawWavBytes = new Uint8Array(wavBuf);
+        wasmModule.FS.writeFile("/carrots.wav", rawWavBytes);
+        try { wasmModule.FS.mkdir("/test"); } catch (_) {}
+        wasmModule.FS.writeFile("/test/carrots.wav", rawWavBytes);
+      } catch (_) {}
       const fullVer = wasmModule.ccall("wasm_version", "string", [], []);
       metVersion.textContent = fullVer.split("|")[0].trim();
       appendConsole(`Initialized: ${fullVer}`);

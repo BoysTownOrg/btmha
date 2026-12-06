@@ -508,7 +508,111 @@
       color: #f8fafc;
       font-family: var(--mono);
       font-size: 0.82rem;
+      line-height: 1.45;
+      resize: none;
+      overflow-y: auto;
+      max-height: 96px;
+      padding: 0;
     }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-dialog {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+      max-width: 720px;
+      width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      padding: 24px;
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-header h2 { margin: 0; font-size: 1.2rem; }
+
+    .modal-dialog h3 {
+      margin: 18px 0 6px;
+      font-size: 0.96rem;
+      color: var(--proc-accent);
+    }
+
+    .modal-dialog p {
+      margin: 0 0 8px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .snippet-box {
+      position: relative;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin: 8px 0 14px;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      line-height: 1.5;
+    }
+
+    .snippet-box pre {
+      margin: 0;
+      white-space: pre-wrap;
+      padding-right: 132px;
+    }
+
+    .snippet-actions {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      display: flex;
+      gap: 6px;
+    }
+
+    .snippet-btn {
+      appearance: none;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(30, 41, 59, 0.9);
+      color: #cbd5e1;
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .snippet-btn:hover { border-color: #2dd4bf; color: #ffffff; }
+    .snippet-btn.run { background: #0d9488; border-color: #0d9488; color: #ffffff; }
+    .snippet-btn.run:hover { background: #0f766e; }
 
     .note {
       font-size: 0.82rem;
@@ -542,9 +646,12 @@
         <h1>BTMHA — Boys Town Master Hearing Aid</h1>
         <p>Zero-install WebAssembly Master Hearing Aid running the full BTMHA, CHAPRO, and SIGPRO C engines locally in your browser—supporting interactive presets, custom <code>.lst</code> chains/banks, A/B listening, and C firmware export.</p>
       </div>
-      <div class="badge working" id="statusBadge">
-        <span class="dot"></span>
-        <span id="statusText">Loading Wasm &amp; audio&hellip;</span>
+      <div class="header-right">
+        <button class="btn" id="btnGuide" type="button">Tutorial &amp; Examples</button>
+        <div class="badge working" id="statusBadge">
+          <span class="dot"></span>
+          <span id="statusText">Loading Wasm &amp; audio&hellip;</span>
+        </div>
       </div>
     </header>
 
@@ -733,7 +840,7 @@
             <pre id="cliOutput"></pre>
             <div class="cli-input-row">
               <span class="cli-prompt">&gt;&gt;</span>
-              <input id="cliInput" type="text" placeholder="Type command (help, list, stream, ver, intersect)..." autocomplete="off" spellcheck="false" disabled>
+              <textarea id="cliInput" rows="1" placeholder="Type or paste multi-line commands (Enter to run, Shift+Enter for newline)..." autocomplete="off" spellcheck="false" disabled></textarea>
             </div>
           </div>
         </div>
@@ -753,8 +860,95 @@
     </footer>
   </div>
 
-  <script>window.BTMHA_ASSET_VER = "20261203b";</script>
-  <script src="btmha.js?v=20261203b"></script>
-  <script src="app.js?v=20261203b"></script>
+  <div class="modal-backdrop" id="guideModal" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="guideTitle">BTMHA Web App Tutorial &amp; CLI Examples</h2>
+        <button class="btn" id="btnCloseGuide" type="button">Close</button>
+      </div>
+      <p>Copy any multi-line block below and paste it straight into the <strong>&gt;&gt; CLI prompt</strong> (or click <strong>Run in CLI</strong>). When a block ends with <code>start</code>, BTMHA processes <code>carrots.wav</code> in WebAssembly, updates the Waveform / Spectrum / Insertion Gain plots, and plays the output.</p>
+
+      <h3>Step 1: Unprocessed Audio (Passthrough Mixer)</h3>
+      <p>Route <code>carrots.wav</code> directly through a unity-gain mixer with no hearing-aid processing:</p>
+      <div class="snippet-box">
+        <div class="snippet-actions">
+          <button class="snippet-btn copy" type="button">Copy</button>
+          <button class="snippet-btn run" type="button">Run in CLI</button>
+        </div>
+        <pre><code>reset
+process = mixer
+mixer = 1
+input = carrots.wav
+start</code></pre>
+      </div>
+
+      <h3>Step 2: Generic Hearing Aid (8-Band IIR + WDRC + AFC)</h3>
+      <p>Process <code>carrots.wav</code> through CHAPRO's 8-band DSL wide dynamic range compressor and adaptive feedback canceller:</p>
+      <div class="snippet-box">
+        <div class="snippet-actions">
+          <button class="snippet-btn copy" type="button">Copy</button>
+          <button class="snippet-btn run" type="button">Run in CLI</button>
+        </div>
+        <pre><code>reset
+input = carrots.wav
+process = plugin
+plugin = gha
+start</code></pre>
+      </div>
+
+      <h3>Step 3: Instantaneous Compression Chain (ciirfb + icmp)</h3>
+      <p>Connect the 16-band Complex IIR gammatone filterbank (<code>p0.0</code> analyze, <code>p0.1</code> synthesize) around the instantaneous compressor (<code>p1.0</code>):</p>
+      <div class="snippet-box">
+        <div class="snippet-actions">
+          <button class="snippet-btn copy" type="button">Copy</button>
+          <button class="snippet-btn run" type="button">Run in CLI</button>
+        </div>
+        <pre><code>reset
+input = carrots.wav
+process = chain
+chain = [p0.0 p1.0 p0.1]
+plugin0 = ciirfb
+plugin1 = icmp
+icmp_gn = 20
+start</code></pre>
+      </div>
+
+      <h3>Step 4: Custom FIR Filterbank &amp; Parameter Tuning</h3>
+      <p>Switch GHA to a linear-phase FIR filterbank, disable AFC, and adjust input level and attack/release:</p>
+      <div class="snippet-box">
+        <div class="snippet-actions">
+          <button class="snippet-btn copy" type="button">Copy</button>
+          <button class="snippet-btn run" type="button">Run in CLI</button>
+        </div>
+        <pre><code>reset
+input = carrots.wav
+rms_lev = 65
+process = plugin
+plugin = gha
+fir = 1
+afc = 0
+dsl_attack = 5
+dsl_release = 50
+start</code></pre>
+      </div>
+
+      <h3>Step 5: Inspect State &amp; Export Standalone C Firmware</h3>
+      <p>Inspect variables, plugin parameter intersections, or export standalone CHAPRO firmware (<code>.c</code> and <code>.h</code> download automatically):</p>
+      <div class="snippet-box">
+        <div class="snippet-actions">
+          <button class="snippet-btn copy" type="button">Copy</button>
+          <button class="snippet-btn run" type="button">Run in CLI</button>
+        </div>
+        <pre><code>list
+stream
+intersect
+export_fw my_hearing_aid</code></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>window.BTMHA_ASSET_VER = "20261203c";</script>
+  <script src="btmha.js?v=20261203c"></script>
+  <script src="app.js?v=20261203c"></script>
 </body>
 </html>

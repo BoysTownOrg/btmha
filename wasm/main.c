@@ -274,3 +274,49 @@ wasm_calc_fwsnr(const float *clean, const float *proc, int n, double sr)
     free(p_al);
     return fwsnr;
 }
+
+int
+wasm_get_last_io_len(void)
+{
+    int n = 0;
+    const float *owav = mha_get_output_buf(&n, NULL, NULL);
+    return (owav && n > 0) ? n : 0;
+}
+
+double
+wasm_get_last_io_sr(void)
+{
+    double sr = 24000.0;
+    mha_get_output_buf(NULL, NULL, &sr);
+    return sr;
+}
+
+/*
+ * Copy the most recent BTMHA input/output buffers (from a CLI `start` run)
+ * normalized to a safe reference RMS (0.08 if calibrated to small Pascal units)
+ * while preserving the exact relative insertion gain between input and output.
+ */
+int
+wasm_copy_last_io(float *in_out, float *proc_out, int max_n)
+{
+    int n_in = 0, n_out = 0;
+    const float *iwav = mha_get_input_buf(&n_in, NULL);
+    const float *owav = mha_get_output_buf(&n_out, NULL, NULL);
+    if (!iwav || !owav || n_in <= 0 || n_out <= 0 || max_n <= 0) {
+        return -1;
+    }
+    int n = n_out < n_in ? n_out : n_in;
+    if (n > max_n) n = max_n;
+
+    double rms_in = calc_rms(iwav, n);
+    double scale = 1.0;
+    if (rms_in > 1e-12 && rms_in < 0.02) {
+        // Restore Pascal-calibrated speech (~0.002) back to nominal audio range (~0.08 RMS)
+        scale = 0.08 / rms_in;
+    }
+    for (int i = 0; i < n; i++) {
+        if (in_out) in_out[i] = (float)((double)iwav[i] * scale);
+        if (proc_out) proc_out[i] = (float)((double)owav[i] * scale);
+    }
+    return n;
+}

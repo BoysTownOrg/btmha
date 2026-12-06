@@ -134,4 +134,23 @@ if (!fwH.includes("void *cp_0[NPTR]") || !fwC.includes("firmware_process")) {
 }
 console.log(`Firmware export OK: test_fw.c (${fwC.length} bytes), test_fw.h (${fwH.length} bytes)`);
 
+// 6. Multi-line tutorial CLI paste + readback test
+Module.FS.writeFile("/carrots.wav", fs.readFileSync(wavPath));
+Module.ccall("wasm_exec", "number", ["string"], [
+  "reset\ninput = carrots.wav\noutput = /_btmha_out.wav\nprocess = plugin\nplugin = gha\nstart\n"
+]);
+const cliLen = Module._wasm_get_last_io_len();
+if (cliLen !== samples.length) {
+  throw new Error(`Expected CLI readback len ${samples.length}, got ${cliLen}`);
+}
+const pIn = Module._malloc(cliLen * 4);
+const pOut = Module._malloc(cliLen * 4);
+const copied = Module._wasm_copy_last_io(pIn, pOut, cliLen);
+Module._free(pIn);
+Module._free(pOut);
+if (copied !== cliLen) {
+  throw new Error(`wasm_copy_last_io returned ${copied}`);
+}
+console.log(`CLI multi-line tutorial readback OK: ${copied} samples @ ${Module._wasm_get_last_io_sr()} Hz`);
+
 console.log("PASS: Wasm BTMHA verification succeeded.");
