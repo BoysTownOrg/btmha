@@ -1,0 +1,65 @@
+name: BTMHA CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  c-and-cli-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout BTMHA
+        uses: actions/checkout@v4
+        with:
+          path: btmha
+
+      - name: Checkout sibling BTNRH libraries (arsc, sigpro, chapro)
+        run: |
+          git clone --depth 1 https://github.com/BoysTownOrg/arsc.git arsc
+          git clone --depth 1 https://github.com/BoysTownOrg/sigpro.git sigpro
+          git clone --depth 1 https://github.com/BoysTownOrg/chapro.git chapro
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake zlib1g-dev libsdl2-dev libasound2-dev python3-dev nodejs
+
+      - name: Build and install arsc, sigpro, and chapro
+        run: |
+          sudo mkdir -p /usr/local/include /usr/local/lib
+          (cd arsc && make -f makefile.lnx && sudo make -f makefile.lnx install)
+          (cd sigpro && make -f makefile.lnx && sudo make -f makefile.lnx install)
+          (cd chapro && cmake -B build -DBUILD_TESTING=OFF && cmake --build build --config Release && sudo cp chapro.h /usr/local/include/ && sudo cp build/libchapro.a /usr/local/lib/)
+
+      - name: Build BTMHA (Linux SDL2) and run regression suite
+        working-directory: btmha
+        run: |
+          make -f makefile.lnx
+          sh ./run_tests.sh
+
+  wasm-build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout BTMHA
+        uses: actions/checkout@v4
+        with:
+          path: btmha
+
+      - name: Checkout sibling chapro and sigpro
+        run: |
+          git clone --depth 1 https://github.com/BoysTownOrg/chapro.git chapro
+          git clone --depth 1 https://github.com/BoysTownOrg/sigpro.git sigpro
+
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build and test BTMHA WebAssembly app
+        working-directory: btmha
+        run: make -C wasm test

@@ -29,6 +29,7 @@
     },
   };
   const CROSS_FREQS = [317.2, 503.0, 797.6, 1264.9, 2005.9, 3181.1, 5044.7];
+  const BAND_LABELS = ["<317", "400", "630", "1.0k", "1.6k", "2.5k", "4.0k", ">5.0k"];
 
   // DOM elements
   const statusBadge = document.getElementById("statusBadge");
@@ -84,7 +85,10 @@
   const lstInput = document.getElementById("lstInput");
   const btnUploadLst = document.getElementById("btnUploadLst");
   const btnDownloadLst = document.getElementById("btnDownloadLst");
+  const btnShareLink = document.getElementById("btnShareLink");
   const btnRunScript = document.getElementById("btnRunScript");
+  const bandEqGrid = document.getElementById("bandEqGrid");
+  const btnResetBands = document.getElementById("btnResetBands");
   const scriptEditor = document.getElementById("scriptEditor");
   const cliOutput = document.getElementById("cliOutput");
   const cliInput = document.getElementById("cliInput");
@@ -122,6 +126,9 @@
   let plotView = "waveform"; // "waveform" | "spectrum" | "gain"
   let specData = null;       // { freqs, inDb, outDb, gainDb }
   let hoverX = null;
+  let currentBandGains = AUDIOGRAM_PRESETS.default_dsl.tkgain.slice();
+  const bandSliderEls = [];
+  const bandValEls = [];
   const cliHistory = [];
   let cliHistoryIdx = -1;
 
@@ -282,6 +289,82 @@
     }, 100);
   }
 
+  function encodeScriptToHash(scriptText, view) {
+    const bytes = new TextEncoder().encode(scriptText);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const params = new URLSearchParams();
+    params.set("script", b64);
+    if (view && view !== "waveform") params.set("view", view);
+    return `#${params.toString()}`;
+  }
+
+  function decodeScriptFromHash(hashStr) {
+    if (!hashStr || hashStr.length < 2) return null;
+    const params = new URLSearchParams(hashStr.slice(1));
+    const b64 = params.get("script");
+    if (!b64) return null;
+    const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
+    const std = b64.replace(/-/g, "+").replace(/_/g, "/") + pad;
+    const bin = atob(std);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return {
+      script: new TextDecoder().decode(bytes),
+      view: params.get("view") || null,
+    };
+  }
+
+  function initBandSliders() {
+    bandEqGrid.innerHTML = "";
+    bandSliderEls.length = 0;
+    bandValEls.length = 0;
+    for (let i = 0; i < 8; i++) {
+      const cell = document.createElement("div");
+      cell.className = "band-cell";
+      const freqEl = document.createElement("div");
+      freqEl.className = "band-freq";
+      freqEl.textContent = `${BAND_LABELS[i]} Hz`;
+      const valEl = document.createElement("div");
+      valEl.className = "band-val";
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.min = "-20";
+      slider.max = "50";
+      slider.step = "0.5";
+      slider.value = String(currentBandGains[i]);
+      slider.setAttribute("aria-label", `Band ${i + 1} (${BAND_LABELS[i]} Hz) gain in dB`);
+      slider.addEventListener("input", () => {
+        currentBandGains[i] = Number(slider.value);
+        updateBandLabels();
+        schedulePresetReprocess();
+      });
+      cell.appendChild(freqEl);
+      cell.appendChild(valEl);
+      cell.appendChild(slider);
+      bandEqGrid.appendChild(cell);
+      bandSliderEls.push(slider);
+      bandValEls.push(valEl);
+    }
+    updateBandLabels();
+  }
+
+  function updateBandLabels() {
+    const off = Number(rngGainOffset.value);
+    for (let i = 0; i < bandSliderEls.length; i++) {
+      const eff = currentBandGains[i] + off;
+      bandSliderEls[i].value = String(currentBandGains[i]);
+      bandValEls[i].textContent = `${eff >= 0 ? "+" : ""}${eff.toFixed(1)}`;
+    }
+  }
+
+  function loadAudiogramIntoBands(key) {
+    const ag = AUDIOGRAM_PRESETS[key] || AUDIOGRAM_PRESETS.default_dsl;
+    currentBandGains = ag.tkgain.slice();
+    updateBandLabels();
+  }
+
   function buildPresetScript(preset) {
     const spl = Number(rngSpl.value);
     const chunk = Number(selChunk.value);
@@ -292,7 +375,7 @@
     const icmpGn = Number(rngIcmpGain.value);
     const ag = AUDIOGRAM_PRESETS[selAudiogram.value] || AUDIOGRAM_PRESETS.default_dsl;
 
-    const shiftedGain = ag.tkgain.map((g) => (g + gainOff).toFixed(2)).join(" ");
+    const shiftedGain = currentBandGains.map((g) => (g + gainOff).toFixed(2)).join(" ");
     const crStr = ag.cr.map((c) => c.toFixed(2)).join(" ");
     const boltStr = ag.bolt.map((b) => b.toFixed(1)).join(" ");
 
@@ -387,6 +470,7 @@
     valAttack.textContent = `${rngAttack.value} ms`;
     valRelease.textContent = `${rngRelease.value} ms`;
     valIcmpGain.textContent = `${rngIcmpGain.value} dB`;
+    updateBandLabels();
   }
 
   function ensureAudioCtx() {
@@ -1155,7 +1239,7 @@
       btnClear, btnProc, btnPlay, btnRestart,
       btnUploadWav, btnCarrots, btnTone,
       btnDownloadWav, btnExportVars, btnExportFw,
-      btnUploadLst, btnDownloadLst, btnRunScript, cliInput
+      btnUploadLst, btnDownloadLst, btnShareLink, btnRunScript, cliInput
     ].forEach((el) => { el.disabled = false; });
   }
 
@@ -1212,7 +1296,18 @@
     });
   });
 
-  [rngSpl, selChunk, selAudiogram, rngGainOffset, selAfc, rngAttack, rngRelease, rngIcmpGain].forEach((el) => {
+  selAudiogram.addEventListener("change", () => {
+    loadAudiogramIntoBands(selAudiogram.value);
+    schedulePresetReprocess();
+  });
+
+  btnResetBands.addEventListener("click", () => {
+    rngGainOffset.value = "0";
+    loadAudiogramIntoBands(selAudiogram.value);
+    schedulePresetReprocess();
+  });
+
+  [rngSpl, selChunk, rngGainOffset, selAfc, rngAttack, rngRelease, rngIcmpGain].forEach((el) => {
     el.addEventListener("input", schedulePresetReprocess);
     el.addEventListener("change", schedulePresetReprocess);
   });
@@ -1293,6 +1388,22 @@
   btnDownloadLst.addEventListener("click", () => {
     const blob = new Blob([scriptEditor.value + "\n"], { type: "text/plain" });
     triggerDownloadBlob(blob, `btmha_${activePreset}.lst`);
+  });
+
+  btnShareLink.addEventListener("click", async () => {
+    const hash = encodeScriptToHash(scriptEditor.value, plotView);
+    const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+    try {
+      window.history.replaceState(null, "", hash);
+    } catch (_) {}
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      btnShareLink.textContent = "Copied Link!";
+      setTimeout(() => { btnShareLink.textContent = "Copy Share Link"; }, 1600);
+      appendConsole(`Share URL copied (${shareUrl.length} chars)`);
+    } catch (_) {
+      appendConsole(`Share URL: ${shareUrl}`);
+    }
   });
 
   btnClearConsole.addEventListener("click", () => {
@@ -1382,9 +1493,24 @@
   });
 
   async function init() {
+    initBandSliders();
     syncSliderLabels();
-    updatePresetUI("gha_iir");
-    scriptEditor.value = buildPresetScript("gha_iir");
+
+    let shared = null;
+    try {
+      shared = decodeScriptFromHash(window.location.hash);
+    } catch (_) {}
+
+    if (shared && shared.script) {
+      updatePresetUI("custom");
+      scriptEditor.value = shared.script;
+      if (shared.view && ["waveform", "spectrum", "gain"].includes(shared.view)) {
+        setPlotView(shared.view);
+      }
+    } else {
+      updatePresetUI("gha_iir");
+      scriptEditor.value = buildPresetScript("gha_iir");
+    }
 
     try {
       setStatus("working", "Loading Wasm & audio...");

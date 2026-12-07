@@ -614,6 +614,60 @@
     .snippet-btn.run { background: #0d9488; border-color: #0d9488; color: #ffffff; }
     .snippet-btn.run:hover { background: #0f766e; }
 
+    .band-eq-panel {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .band-eq-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .band-eq-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 8px;
+    }
+
+    .band-cell {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 6px;
+      text-align: center;
+    }
+
+    .band-freq {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .band-val {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--proc-accent);
+      margin: 2px 0 4px;
+    }
+
+    .band-cell input[type="range"] {
+      width: 100%;
+      accent-color: var(--proc-accent);
+      margin: 0;
+    }
+
+    @media (max-width: 720px) {
+      .band-eq-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+
     .note {
       font-size: 0.82rem;
       color: var(--muted);
@@ -770,6 +824,14 @@
         </div>
       </div>
 
+      <div class="band-eq-panel gha-only" id="bandEqPanel">
+        <div class="band-eq-header">
+          <span>8-Band DSL Threshold Gain (<code>dsl_tkgain</code>, dB)</span>
+          <button class="preset-btn" id="btnResetBands" type="button">Reset Bands</button>
+        </div>
+        <div class="band-eq-grid" id="bandEqGrid"></div>
+      </div>
+
       <div class="metrics">
         <div class="metric">
           <div class="metric-label">Engine</div>
@@ -819,6 +881,7 @@
           <input type="file" id="lstInput" accept=".lst,.txt" hidden>
           <button class="btn" id="btnUploadLst" type="button" disabled>Load .lst&hellip;</button>
           <button class="btn" id="btnDownloadLst" type="button" disabled>Save .lst</button>
+          <button class="btn" id="btnShareLink" type="button" disabled>Copy Share Link</button>
           <button class="btn btn-primary" id="btnRunScript" type="button" disabled>Run Script</button>
         </div>
       </div>
@@ -947,8 +1010,8 @@ export_fw my_hearing_aid</code></pre>
     </div>
   </div>
 
-  <script>window.BTMHA_ASSET_VER = "20261203c";</script>
-  <script src="btmha.js?v=20261203c"></script>
-  <script src="app.js?v=20261203c"></script>
+  <script>window.BTMHA_ASSET_VER = "20261206a";</script>
+  <script src="btmha.js?v=20261206a"></script>
+  <script src="app.js?v=20261206a"></script>
 </body>
 </html>
