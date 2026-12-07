@@ -6,7 +6,7 @@ BINDIR=/usr/local/bin
 
 CHAPRO_LIB ?= $(if $(wildcard ../chapro/libchapro.a),../chapro/libchapro.a,$(LIBDIR)/libchapro.a)
 
-LIBS=$(LIBDIR)/libsigpro.a $(CHAPRO_LIB) $(LIBDIR)/libarsc.a -lz -lm -lSDL2 -lpthread
+LIBS=$(LIBDIR)/libsigpro.a $(CHAPRO_LIB) $(LIBDIR)/libarsc.a -lasound -lz -lm -lSDL2 -lpthread
 CC=gcc
 AR=ar
 

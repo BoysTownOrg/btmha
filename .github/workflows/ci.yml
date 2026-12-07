@@ -37,7 +37,7 @@ jobs:
         working-directory: btmha
         run: |
           make -f makefile.lnx CC="gcc -std=gnu11"
-          CC="gcc -std=gnu11" sh ./run_tests.sh
+          SDL_VIDEODRIVER=dummy CC="gcc -std=gnu11" sh ./run_tests.sh
 
   wasm-build-and-test:
     runs-on: ubuntu-latest

@@ -15,6 +15,8 @@ LINK_FRAMEWORKS=""
 if [ "$UNAME_S" = "Darwin" ]; then
     PLAT_FLAGS="-DMAC $PLAT_FLAGS"
     LINK_FRAMEWORKS="-framework CoreServices -framework CoreAudio -framework AudioUnit -framework AudioToolbox -framework Cocoa"
+else
+    LINK_FRAMEWORKS="-lasound -lpthread"
 fi
 
 CORE_SRCS="btmha.c eval.c optimize.c state.c interactive.c var_list.c process.c stream.c export_firmware.c metrics.c"
