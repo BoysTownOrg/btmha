@@ -29,15 +29,15 @@ jobs:
       - name: Build and install arsc, sigpro, and chapro
         run: |
           sudo mkdir -p /usr/local/include /usr/local/lib
-          (cd arsc && make -f makefile.lnx && sudo make -f makefile.lnx install)
-          (cd sigpro && make -f makefile.lnx && sudo make -f makefile.lnx install)
+          (cd arsc && gcc -O2 -std=gnu11 -DALSA -DANSI_C -DKB -fPIC -c arsc_api.c arsc_xfer.c arsc_alsa.c kb.c sio_arsc.c && ar rs libarsc.a arsc_api.o arsc_xfer.o arsc_alsa.o kb.o sio_arsc.o && sudo cp arsclib.h /usr/local/include/ && sudo cp libarsc.a /usr/local/lib/)
+          (cd sigpro && make -f makefile.lnx libsigpro.a CFLAGS="-O2 -std=gnu11 -Wall -I. -DZLIB -fPIC" && sudo cp sigpro.h /usr/local/include/ && sudo cp libsigpro.a /usr/local/lib/)
           (cd chapro && cmake -B build -DBUILD_TESTING=OFF && cmake --build build --config Release && sudo cp chapro.h /usr/local/include/ && sudo cp build/libchapro.a /usr/local/lib/)
 
       - name: Build BTMHA (Linux SDL2) and run regression suite
         working-directory: btmha
         run: |
-          make -f makefile.lnx
-          sh ./run_tests.sh
+          make -f makefile.lnx CC="gcc -std=gnu11"
+          CC="gcc -std=gnu11" sh ./run_tests.sh
 
   wasm-build-and-test:
     runs-on: ubuntu-latest
