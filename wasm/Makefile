@@ -10,6 +10,7 @@ SIGPRO_DIR ?= ../../sigpro
 FTP_HOST ?= audres.org
 PUBLIC_HOST ?= audres.org
 FTP_DIR ?= btmha
+ASSET_VER ?= $(shell date -u +%Y%m%d%H%M%S)
 
 COMMON_CFLAGS = -Os -DANSI_C -DBTMHA_LIB
 
@@ -93,7 +94,15 @@ deploy: all
 		echo "Error: FTP_CREDS environment variable is not set. Use: FTP_CREDS='user:pass' make deploy"; \
 		exit 1; \
 	fi
-	@set -e; for f in $(WEB_FILES); do \
+	@mkdir -p obj
+	@sed -e 's/BTMHA_ASSET_VER = "[^"]*"/BTMHA_ASSET_VER = "$(ASSET_VER)"/' \
+	     -e 's/btmha\.js?v=[^"]*/btmha.js?v=$(ASSET_VER)/g' \
+	     -e 's/app\.js?v=[^"]*/app.js?v=$(ASSET_VER)/g' \
+	     index.html > obj/index.html
+	@echo "Deploying with asset version $(ASSET_VER)..."
+	@echo "Uploading index.html (v=$(ASSET_VER)) -> ftp://$(FTP_HOST)/$(FTP_DIR)/index.html"
+	@curl -sS --ftp-create-dirs -T obj/index.html "ftp://$(FTP_CREDS)@$(FTP_HOST)/$(FTP_DIR)/index.html"
+	@set -e; for f in app.js btmha.js btmha.wasm carrots.wav; do \
 		echo "Uploading $$f -> ftp://$(FTP_HOST)/$(FTP_DIR)/$$f"; \
 		curl -sS --ftp-create-dirs -T $$f "ftp://$(FTP_CREDS)@$(FTP_HOST)/$(FTP_DIR)/$$f"; \
 	done

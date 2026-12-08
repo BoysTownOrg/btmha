@@ -429,6 +429,23 @@
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .stimulus-select {
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .stimulus-select:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
     }
 
     .workspace-grid {
@@ -728,13 +745,14 @@
       </div>
 
       <div class="waveform-wrap">
-        <canvas id="waveform" width="880" height="185" title="Click to seek in Waveform view; hover for readout in Spectrum / Insertion Gain views"></canvas>
+        <canvas id="waveform" width="880" height="185" title="Click to seek in Waveform view; hover for readout in Spectrum, Insertion Gain, and I/O Curve views"></canvas>
         <div class="waveform-legend">
           <div class="legend-items">
             <div class="view-tabs" id="viewTabs" role="tablist" aria-label="Plot view">
               <button class="view-tab active" type="button" data-view="waveform">Waveform</button>
               <button class="view-tab" type="button" data-view="spectrum">Spectrum (LTASS)</button>
               <button class="view-tab" type="button" data-view="gain">Insertion Gain</button>
+              <button class="view-tab" type="button" data-view="io">I/O Curve</button>
             </div>
             <span id="legendSeries">
               <span><span class="legend-swatch" style="background:#60a5fa;"></span>Input</span>
@@ -862,9 +880,14 @@
       <div class="file-actions">
         <div class="action-group">
           <input type="file" id="wavInput" accept=".wav,audio/wav" hidden>
+          <select id="selStimulus" class="stimulus-select" aria-label="Built-in test stimulus" disabled>
+            <option value="carrots" selected>Stimulus: carrots.wav (Speech)</option>
+            <option value="ssn">Stimulus: Speech-Shaped Noise (4 s)</option>
+            <option value="pink">Stimulus: Pink Noise (4 s)</option>
+            <option value="chirp">Stimulus: Log Sweep 125 Hz–8 kHz (4 s)</option>
+            <option value="tone1k">Stimulus: 1 kHz Modulated Tone (2 s)</option>
+          </select>
           <button class="btn" id="btnUploadWav" type="button" disabled>Load WAV&hellip;</button>
-          <button class="btn" id="btnCarrots" type="button" disabled>Carrots</button>
-          <button class="btn" id="btnTone" type="button" disabled>1 kHz Tone</button>
         </div>
         <div class="action-group">
           <button class="btn" id="btnDownloadWav" type="button" disabled>Download WAV</button>

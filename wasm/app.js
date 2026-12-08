@@ -75,9 +75,8 @@
   const metSpeed = document.getElementById("metSpeed");
 
   const wavInput = document.getElementById("wavInput");
+  const selStimulus = document.getElementById("selStimulus");
   const btnUploadWav = document.getElementById("btnUploadWav");
-  const btnCarrots = document.getElementById("btnCarrots");
-  const btnTone = document.getElementById("btnTone");
   const btnDownloadWav = document.getElementById("btnDownloadWav");
   const btnExportVars = document.getElementById("btnExportVars");
   const btnExportFw = document.getElementById("btnExportFw");
@@ -123,8 +122,11 @@
 
   let envClear = null;
   let envProc = null;
-  let plotView = "waveform"; // "waveform" | "spectrum" | "gain"
+  let plotView = "waveform"; // "waveform" | "spectrum" | "gain" | "io"
   let specData = null;       // { freqs, inDb, outDb, gainDb }
+  let ioData = null;         // { levels, series: [{ freq, label, color, outSpl, gainDb }] }
+  let ioScriptKey = null;
+  let suppressConsole = false;
   let hoverX = null;
   let currentBandGains = AUDIOGRAM_PRESETS.default_dsl.tkgain.slice();
   const bandSliderEls = [];
@@ -138,7 +140,7 @@
   }
 
   function appendConsole(text) {
-    if (!text) return;
+    if (!text || suppressConsole) return;
     cliOutput.textContent += text + "\n";
     cliOutput.scrollTop = cliOutput.scrollHeight;
   }
@@ -663,6 +665,7 @@
   function drawPlot() {
     if (plotView === "spectrum") drawSpectrum();
     else if (plotView === "gain") drawInsertionGain();
+    else if (plotView === "io") drawIoCurve();
     else drawWaveform();
   }
 
@@ -842,6 +845,251 @@
     }
   }
 
+  const IO_LEVELS = [30, 40, 50, 60, 70, 80, 90, 95];
+  const IO_PROBES = [
+    { freq: 500,  label: "500 Hz",  color: "#60a5fa" },
+    { freq: 1600, label: "1.6 kHz", color: "#2dd4bf" },
+    { freq: 4000, label: "4.0 kHz", color: "#fbbf24" },
+  ];
+
+  function sanitizeScriptForProbe(scriptText) {
+    return scriptText
+      .split(/\r?\n/)
+      .filter((line) => {
+        const t = line.trim();
+        if (!t) return false;
+        if (/^(start|play|plot|export|export_fw|quit|exit)\b/i.test(t)) return false;
+        if (/^(input|output|rms_lev)\s*=/i.test(t)) return false;
+        return true;
+      })
+      .join("\n");
+  }
+
+  function computeIoCurveData(scriptText) {
+    if (!wasmModule || !scriptText) return null;
+    const sr = 24000;
+    const n = Math.round(sr * 0.35); // 350 ms probe
+    const settle = Math.round(sr * 0.15); // discard first 150 ms so AGC/filterbank settles
+    const baseScript = sanitizeScriptForProbe(scriptText);
+    const inPtr = wasmModule._malloc(n * 4);
+    const outPtr = wasmModule._malloc(n * 4);
+    const probe = new Float32Array(n);
+    const out = new Float32Array(n);
+    const prevSuppress = suppressConsole;
+    suppressConsole = true;
+
+    try {
+      const series = IO_PROBES.map((p) => ({
+        freq: p.freq,
+        label: p.label,
+        color: p.color,
+        outSpl: new Float64Array(IO_LEVELS.length),
+        gainDb: new Float64Array(IO_LEVELS.length),
+      }));
+
+      for (let sIdx = 0; sIdx < IO_PROBES.length; sIdx++) {
+        const f = IO_PROBES[sIdx].freq;
+        const fadeN = Math.round(sr * 0.01);
+        for (let i = 0; i < n; i++) {
+          const env = i < fadeN ? 0.5 * (1 - Math.cos((Math.PI * i) / fadeN)) : 1.0;
+          probe[i] = 0.2 * env * Math.sin((2 * Math.PI * f * i) / sr);
+        }
+        let sumIn = 0;
+        for (let i = settle; i < n; i++) sumIn += probe[i] * probe[i];
+        const rmsIn = Math.sqrt(sumIn / Math.max(n - settle, 1));
+
+        wasmModule.HEAPF32.set(probe, inPtr >> 2);
+
+        for (let lIdx = 0; lIdx < IO_LEVELS.length; lIdx++) {
+          const lev = IO_LEVELS[lIdx];
+          const sweepScript = `${baseScript}\nrms_lev = ${lev}`;
+          const count = wasmModule.ccall(
+            "wasm_process_buffer",
+            "number",
+            ["number", "number", "number", "number", "string"],
+            [inPtr, outPtr, n, sr, sweepScript]
+          );
+          if (count <= settle) {
+            return null;
+          }
+          out.set(wasmModule.HEAPF32.subarray(outPtr >> 2, (outPtr >> 2) + n));
+          let sumOut = 0;
+          for (let i = settle; i < n; i++) sumOut += out[i] * out[i];
+          const rmsOut = Math.sqrt(sumOut / Math.max(n - settle, 1));
+          const gain = 20 * Math.log10(Math.max(rmsOut, 1e-20) / Math.max(rmsIn, 1e-20));
+          series[sIdx].gainDb[lIdx] = gain;
+          series[sIdx].outSpl[lIdx] = lev + gain;
+        }
+      }
+
+      // Restore active user script variables & prepared plugin state for CLI/export commands
+      wasmModule._wasm_reset();
+      wasmModule.ccall("wasm_exec", "number", ["string"], [
+        `srate = ${sampleRate}\ninput = /_btmha_in.wav\noutput = /_btmha_out.wav\n${scriptText}\nprepare`
+      ]);
+      return { levels: IO_LEVELS, series };
+    } catch (_) {
+      return null;
+    } finally {
+      suppressConsole = prevSuppress;
+      wasmModule._free(inPtr);
+      wasmModule._free(outPtr);
+    }
+  }
+
+  function ensureIoData() {
+    if (!wasmModule) return;
+    const key = sanitizeScriptForProbe(scriptEditor.value);
+    if (ioData && ioScriptKey === key) return;
+    ioData = computeIoCurveData(scriptEditor.value);
+    ioScriptKey = key;
+  }
+
+  function drawIoCurve() {
+    const padL = 52, padR = 16, padT = 12, padB = 22;
+    const w = canvas.width;
+    const h = canvas.height;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const xMin = 30, xMax = 95;
+
+    ctx2d.fillStyle = "#0f172a";
+    ctx2d.fillRect(0, 0, w, h);
+
+    if (!ioData) {
+      ctx2d.fillStyle = "#94a3b8";
+      ctx2d.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx2d.textAlign = "center";
+      ctx2d.textBaseline = "middle";
+      ctx2d.fillText("Run a valid processor script to compute Input/Output curves", w / 2, h / 2);
+      return;
+    }
+
+    const { levels, series } = ioData;
+    let minY = 30, maxY = 100;
+    for (const s of series) {
+      for (let i = 0; i < levels.length; i++) {
+        if (s.outSpl[i] < minY) minY = s.outSpl[i];
+        if (s.outSpl[i] > maxY) maxY = s.outSpl[i];
+      }
+    }
+    const yMin = Math.floor(Math.min(30, minY - 4) / 10) * 10;
+    const yMax = Math.ceil(Math.max(100, maxY + 4) / 10) * 10;
+    const yStep = (yMax - yMin) > 90 ? 20 : 10;
+
+    const xOfL = (v) => padL + ((v - xMin) / (xMax - xMin)) * plotW;
+    const yOfO = (v) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
+
+    // Grid
+    ctx2d.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx2d.textAlign = "right";
+    ctx2d.textBaseline = "middle";
+    for (let v = Math.ceil(yMin / yStep) * yStep; v <= yMax; v += yStep) {
+      const y = yOfO(v);
+      ctx2d.strokeStyle = "rgba(148, 163, 184, 0.16)";
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath();
+      ctx2d.moveTo(padL, y);
+      ctx2d.lineTo(w - padR, y);
+      ctx2d.stroke();
+      ctx2d.fillStyle = "#94a3b8";
+      ctx2d.fillText(`${v} dB`, padL - 6, y);
+    }
+
+    ctx2d.textAlign = "center";
+    ctx2d.textBaseline = "top";
+    for (let v = 30; v <= 90; v += 10) {
+      const x = xOfL(v);
+      ctx2d.strokeStyle = "rgba(148, 163, 184, 0.16)";
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath();
+      ctx2d.moveTo(x, padT);
+      ctx2d.lineTo(x, h - padB);
+      ctx2d.stroke();
+      ctx2d.fillStyle = "#94a3b8";
+      ctx2d.fillText(`${v}`, x, h - padB + 4);
+    }
+
+    ctx2d.strokeStyle = "rgba(148, 163, 184, 0.3)";
+    ctx2d.strokeRect(padL, padT, plotW, plotH);
+
+    // 1:1 Unity Gain reference diagonal (Out == In)
+    ctx2d.save();
+    ctx2d.beginPath();
+    ctx2d.rect(padL, padT, plotW, plotH);
+    ctx2d.clip();
+
+    ctx2d.strokeStyle = "rgba(226, 232, 240, 0.38)";
+    ctx2d.lineWidth = 1.2;
+    ctx2d.setLineDash([4, 4]);
+    ctx2d.beginPath();
+    ctx2d.moveTo(xOfL(xMin), yOfO(xMin));
+    ctx2d.lineTo(xOfL(xMax), yOfO(xMax));
+    ctx2d.stroke();
+    ctx2d.setLineDash([]);
+
+    // Active rms_lev operating-level marker
+    const curSpl = Number(rngSpl.value);
+    if (curSpl >= xMin && curSpl <= xMax) {
+      const cx = xOfL(curSpl);
+      ctx2d.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx2d.lineWidth = 1;
+      ctx2d.setLineDash([2, 3]);
+      ctx2d.beginPath();
+      ctx2d.moveTo(cx, padT);
+      ctx2d.lineTo(cx, h - padB);
+      ctx2d.stroke();
+      ctx2d.setLineDash([]);
+    }
+
+    // Series curves + markers
+    for (const s of series) {
+      ctx2d.strokeStyle = s.color;
+      ctx2d.lineWidth = 2.2;
+      ctx2d.beginPath();
+      for (let i = 0; i < levels.length; i++) {
+        const x = xOfL(levels[i]);
+        const y = yOfO(s.outSpl[i]);
+        if (i === 0) ctx2d.moveTo(x, y);
+        else ctx2d.lineTo(x, y);
+      }
+      ctx2d.stroke();
+
+      ctx2d.fillStyle = s.color;
+      for (let i = 0; i < levels.length; i++) {
+        ctx2d.beginPath();
+        ctx2d.arc(xOfL(levels[i]), yOfO(s.outSpl[i]), 3, 0, Math.PI * 2);
+        ctx2d.fill();
+      }
+    }
+    ctx2d.restore();
+
+    // Hover crosshair snapped to nearest tested input level
+    if (hoverX !== null && hoverX >= padL && hoverX <= w - padR) {
+      const hoverSpl = xMin + ((hoverX - padL) / plotW) * (xMax - xMin);
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < levels.length; i++) {
+        const d = Math.abs(levels[i] - hoverSpl);
+        if (d < bestDist) { bestDist = d; bestIdx = i; }
+      }
+      const x = xOfL(levels[bestIdx]);
+      ctx2d.strokeStyle = "rgba(251, 191, 36, 0.7)";
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath();
+      ctx2d.moveTo(x, padT);
+      ctx2d.lineTo(x, h - padB);
+      ctx2d.stroke();
+
+      const parts = series.map((s) => {
+        const o = s.outSpl[bestIdx];
+        const g = s.gainDb[bestIdx];
+        return `${s.label}: ${o.toFixed(1)} (${g >= 0 ? "+" : ""}${g.toFixed(1)})`;
+      });
+      hoverReadout.textContent = `In ${levels[bestIdx]} dB SPL | ${parts.join(" | ")}`;
+    }
+  }
+
   function setPlotView(nextView) {
     plotView = nextView;
     hoverX = null;
@@ -849,6 +1097,13 @@
     viewTabButtons.forEach((b) => b.classList.toggle("active", b.dataset.view === nextView));
     if (nextView === "gain") {
       legendSeries.innerHTML = '<span><span class="legend-swatch" style="background:#2dd4bf;"></span>Out &minus; In (dB)</span>';
+    } else if (nextView === "io") {
+      legendSeries.innerHTML =
+        '<span><span class="legend-swatch" style="background:#60a5fa;"></span>500 Hz</span>' +
+        '<span style="margin-left:8px;"><span class="legend-swatch" style="background:#2dd4bf;"></span>1.6 kHz</span>' +
+        '<span style="margin-left:8px;"><span class="legend-swatch" style="background:#fbbf24;"></span>4.0 kHz</span>' +
+        '<span style="margin-left:8px;color:#94a3b8;">-- 1:1</span>';
+      ensureIoData();
     } else {
       legendSeries.innerHTML = '<span><span class="legend-swatch" style="background:#60a5fa;"></span>Input</span><span style="margin-left:10px;"><span class="legend-swatch" style="background:#2dd4bf;"></span>BTMHA Output</span>';
     }
@@ -1067,6 +1322,14 @@
 
       procRawSamples = out;
       specData = buildSpectrumData(clearSamples, procRawSamples, sampleRate);
+      const nextIoKey = sanitizeScriptForProbe(scriptEditor.value);
+      if (ioScriptKey !== nextIoKey) {
+        ioData = null;
+        ioScriptKey = null;
+      }
+      if (plotView === "io") {
+        ensureIoData();
+      }
       const rmsIn = computeRms(clearSamples);
       const rmsOut = computeRms(procRawSamples);
       const gainDb = 20 * Math.log10(Math.max(rmsOut, 1e-20) / Math.max(rmsIn, 1e-20));
@@ -1126,6 +1389,8 @@
       procRawSamples = outArr;
       sampleRate = sr;
       specData = buildSpectrumData(clearSamples, procRawSamples, sampleRate);
+      ioData = null;
+      ioScriptKey = null;
 
       const rmsIn = computeRms(clearSamples);
       const rmsOut = computeRms(procRawSamples);
@@ -1234,10 +1499,101 @@
     runBtmhaScript(scriptEditor.value);
   }
 
+  function createSeededRng(seed = 0x13579bdf) {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+  }
+
+  function applyFadeAndNormalize(buf, sr, targetRms = 0.08, fadeSec = 0.02) {
+    const fadeN = Math.min(Math.floor(buf.length / 4), Math.round(sr * fadeSec));
+    for (let i = 0; i < fadeN; i++) {
+      const w = 0.5 * (1 - Math.cos((Math.PI * i) / fadeN));
+      buf[i] *= w;
+      buf[buf.length - 1 - i] *= w;
+    }
+    const rms = computeRms(buf);
+    if (rms > 1e-12) {
+      const scale = targetRms / rms;
+      for (let i = 0; i < buf.length; i++) {
+        buf[i] = Math.max(-0.98, Math.min(0.98, buf[i] * scale));
+      }
+    }
+    return buf;
+  }
+
+  function generateSyntheticStimulus(kind) {
+    const sr = 24000;
+    if (kind === "tone1k") {
+      const n = sr * 2;
+      const buf = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const env = 0.25 + 0.75 * 0.5 * (1 - Math.cos((2 * Math.PI * 1.5 * i) / sr));
+        buf[i] = 0.35 * env * Math.sin((2 * Math.PI * 1000 * i) / sr);
+      }
+      return { samples: buf, sampleRate: sr, label: "1 kHz modulated tone" };
+    }
+    if (kind === "chirp") {
+      const dur = 4.0;
+      const n = Math.round(sr * dur);
+      const buf = new Float32Array(n);
+      const f0 = 125.0;
+      const f1 = 8000.0;
+      const k = Math.log(f1 / f0);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const phase = (2 * Math.PI * f0 * dur / k) * (Math.exp((k * t) / dur) - 1);
+        buf[i] = Math.sin(phase);
+      }
+      applyFadeAndNormalize(buf, sr, 0.12, 0.03);
+      return { samples: buf, sampleRate: sr, label: "log sweep 125 Hz-8 kHz" };
+    }
+    if (kind === "pink") {
+      const n = sr * 4;
+      const buf = new Float32Array(n);
+      const rng = createSeededRng(0x2468ace1);
+      // Paul Kellet pinking filter (-3 dB/oct)
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < n; i++) {
+        const white = rng() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        buf[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
+        b6 = white * 0.115926;
+      }
+      applyFadeAndNormalize(buf, sr, 0.08, 0.02);
+      return { samples: buf, sampleRate: sr, label: "pink noise" };
+    }
+    // Speech-shaped noise (LTASS-like: HP ~180 Hz + 2-pole LP ~600 Hz rolloff)
+    const n = sr * 4;
+    const buf = new Float32Array(n);
+    const rng = createSeededRng(0x9e3779b9);
+    const aHp = Math.exp((-2 * Math.PI * 180) / sr);
+    const aLp = Math.exp((-2 * Math.PI * 650) / sr);
+    let hpPrevIn = 0, hpPrevOut = 0, lp1 = 0, lp2 = 0;
+    for (let i = 0; i < n; i++) {
+      const white = rng() * 2 - 1;
+      const hp = aHp * (hpPrevOut + white - hpPrevIn);
+      hpPrevIn = white;
+      hpPrevOut = hp;
+      lp1 = (1 - aLp) * hp + aLp * lp1;
+      lp2 = (1 - aLp) * lp1 + aLp * lp2;
+      buf[i] = lp2;
+    }
+    applyFadeAndNormalize(buf, sr, 0.08, 0.02);
+    return { samples: buf, sampleRate: sr, label: "speech-shaped noise" };
+  }
+
   function enableControls() {
     [
       btnClear, btnProc, btnPlay, btnRestart,
-      btnUploadWav, btnCarrots, btnTone,
+      selStimulus, btnUploadWav,
       btnDownloadWav, btnExportVars, btnExportFw,
       btnUploadLst, btnDownloadLst, btnShareLink, btnRunScript, cliInput
     ].forEach((el) => { el.disabled = false; });
@@ -1329,6 +1685,14 @@
         } catch (_) {}
       }
       const parsed = parseWavArrayBuffer(buf);
+      let customOpt = selStimulus.querySelector('option[value="custom"]');
+      if (!customOpt) {
+        customOpt = document.createElement("option");
+        customOpt.value = "custom";
+        selStimulus.appendChild(customOpt);
+      }
+      customOpt.textContent = `Uploaded: ${file.name}`;
+      selStimulus.value = "custom";
       setInputSignal(parsed.samples, parsed.sampleRate, file.name);
     } catch (err) {
       appendConsole(`WAV load error: ${err.message}`);
@@ -1338,21 +1702,17 @@
     }
   });
 
-  btnCarrots.addEventListener("click", () => {
-    if (carrotsCache) {
-      setInputSignal(carrotsCache.samples, carrotsCache.sampleRate, "carrots.wav");
+  selStimulus.addEventListener("change", () => {
+    const kind = selStimulus.value;
+    if (kind === "carrots") {
+      if (carrotsCache) {
+        setInputSignal(carrotsCache.samples, carrotsCache.sampleRate, "carrots.wav");
+      }
+      return;
     }
-  });
-
-  btnTone.addEventListener("click", () => {
-    const sr = 24000;
-    const n = sr * 2;
-    const tone = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const env = 0.25 + 0.75 * 0.5 * (1 - Math.cos((2 * Math.PI * 1.5 * i) / sr));
-      tone[i] = 0.35 * env * Math.sin((2 * Math.PI * 1000 * i) / sr);
-    }
-    setInputSignal(tone, sr, "1kHz modulated tone");
+    if (kind === "custom") return;
+    const stim = generateSyntheticStimulus(kind);
+    setInputSignal(stim.samples, stim.sampleRate, stim.label);
   });
 
   btnDownloadWav.addEventListener("click", () => {
@@ -1378,6 +1738,7 @@
     try {
       const text = await file.text();
       scriptEditor.value = text;
+      appendConsole(`Loaded script: ${file.name}`);
       updatePresetUI("custom");
       runBtmhaScript(text);
     } finally {
@@ -1504,7 +1865,7 @@
     if (shared && shared.script) {
       updatePresetUI("custom");
       scriptEditor.value = shared.script;
-      if (shared.view && ["waveform", "spectrum", "gain"].includes(shared.view)) {
+      if (shared.view && ["waveform", "spectrum", "gain", "io"].includes(shared.view)) {
         setPlotView(shared.view);
       }
     } else {

@@ -153,4 +153,22 @@ if (copied !== cliLen) {
 }
 console.log(`CLI multi-line tutorial readback OK: ${copied} samples @ ${Module._wasm_get_last_io_sr()} Hz`);
 
+// 7. WDRC Input/Output compression sweep verification at 4 kHz (40 vs 85 dB SPL)
+const probeSr = 24000;
+const probeN = Math.round(probeSr * 0.35);
+const settleN = Math.round(probeSr * 0.15);
+const tone4k = new Float32Array(probeN);
+for (let i = 0; i < probeN; i++) {
+  tone4k[i] = 0.2 * Math.sin((2 * Math.PI * 4000 * i) / probeSr);
+}
+const probeInDb = rmsDb(tone4k.subarray(settleN));
+const ioLow = runScript(Module, tone4k, probeSr, "rms_lev = 40\nprocess = plugin\nplugin = gha\nfir = 0\nafc = 0\n");
+const ioHigh = runScript(Module, tone4k, probeSr, "rms_lev = 85\nprocess = plugin\nplugin = gha\nfir = 0\nafc = 0\n");
+const gainLow = rmsDb(ioLow.out.subarray(settleN)) - probeInDb;
+const gainHigh = rmsDb(ioHigh.out.subarray(settleN)) - probeInDb;
+console.log(`WDRC 4 kHz I/O: 40 dB in -> ${(40 + gainLow).toFixed(1)} dB out (${gainLow.toFixed(1)} dB gain); 85 dB in -> ${(85 + gainHigh).toFixed(1)} dB out (${gainHigh.toFixed(1)} dB gain)`);
+if (gainLow - gainHigh < 5.0) {
+  throw new Error(`Expected WDRC compression at 4 kHz (40 dB gain ${gainLow} vs 85 dB gain ${gainHigh})`);
+}
+
 console.log("PASS: Wasm BTMHA verification succeeded.");

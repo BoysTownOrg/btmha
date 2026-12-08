@@ -1,5 +1,8 @@
 # BTMHA — Boys Town Master Hearing Aid Simulation
 
+[![BTMHA CI](https://github.com/BoysTownOrg/btmha/actions/workflows/ci.yml/badge.svg)](https://github.com/BoysTownOrg/btmha/actions/workflows/ci.yml)
+**Live Web App (zero-install WebAssembly):** [http://audres.org/btmha/](http://audres.org/btmha/)
+
 ## Introduction
 
 BTMHA provides a modular C software platform for exploring, prototyping, and exporting hearing-aid signal processing algorithms.
@@ -80,7 +83,7 @@ cd btmha
   make -C wasm all
   make -C wasm test
   ```
-  Produces a lightweight (~150 KB `.wasm`) modular WebAssembly app (`wasm/index.html`, `wasm/app.js`, `wasm/btmha.js`, `wasm/btmha.wasm`) with zero SDL2/Asyncify overhead, synchronized A/B WebAudio playback, presets, `.lst` script editor, interactive CLI, and C/firmware export. Deploy to `audres.org/btmha` with `FTP_CREDS='user:pass' make -C wasm deploy` (or set `FTP_CREDS` in `wasm/.env`).
+  Produces a lightweight (~150 KB `.wasm`) modular WebAssembly app (`wasm/index.html`, `wasm/app.js`, `wasm/btmha.js`, `wasm/btmha.wasm`) with zero SDL2/Asyncify overhead, synchronized A/B WebAudio playback, Waveform / Spectrum (LTASS) / Insertion Gain / Input-Output (I/O) WDRC compression plots, audiogram presets + 8-band DSL gain sliders, built-in test stimuli, `.lst` script editor & shareable URL links, multi-line interactive CLI + tutorial modal, and C/firmware export. Deploy to `audres.org/btmha` (with automatic cache-busting) via `FTP_CREDS='user:pass' make -C wasm deploy` (or set `FTP_CREDS` in `wasm/.env`).
 - **Python C-Extension (`btmha` module):**
   ```sh
   make -f makefile.mac libbtmha.a   # or makefile.lnx

@@ -13,6 +13,11 @@ def run_test():
     print("Testing plot command (headless)...")
     btmha.parse("plot z")
 
+    print("Testing GHA plugin configuration...")
+    btmha.parse("process = plugin")
+    btmha.parse("plugin = gha")
+    btmha.parse("prepare")
+
     print("Cleaning up BTMHA...")
     btmha.cleanup()
     print("Test passed successfully!")

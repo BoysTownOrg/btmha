@@ -10,7 +10,7 @@ LIBS=$(LIBDIR)/libsigpro.a $(CHAPRO_LIB) $(LIBDIR)/libarsc.a -lasound -lz -lm -l
 CC=gcc
 AR=ar
 
-CFLAGS=-Wall -Dlinux -DALSA -DANSI_C -DUSE_SDL -I$(INCDIR) -O2
+CFLAGS=-Wall -Dlinux -DALSA -DANSI_C -DUSE_SDL -I$(INCDIR) -O2 -fPIC
 LFLAGS=-L$(LIBDIR)
 
 OFILES=eval.o optimize.o state.o interactive.o var_list.o process.o stream.o export_firmware.o gr_sdl.o metrics.o
